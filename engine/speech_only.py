@@ -73,6 +73,7 @@ DATA_MODELS_DIR = os.path.join(os.environ.get("NAQI_DATA") or os.path.join(os.pa
                                "models")
 _cache = {}
 _load_lock = threading.Lock()
+_run_lock = threading.Lock()   # one run of the models at a time (warm_up and a cleaning at once crashed the engine)
 
 
 class Cancelled(Exception):
@@ -157,15 +158,19 @@ def warm_up():
     """Load the models now (takes a few seconds) so the first file starts right away. On the graphics card, also
     run them once on a few seconds of quiet noise: the card sets itself up on its first run (the models moved to
     it, its kernels and FFT plans made), which made the first cleaning after a start about 3 s slower (16.5 s ->
-    19 s for the first 2 min piece, 2026-11-28). Nothing of this run is kept."""
-    _models()
-    if torch.cuda.is_available():
-        noise = torch.randn(2, 3 * PIECE_S * SR, device="cuda") * 0.01   # 3 pieces: the same batch shapes as a file
-        with torch.no_grad():
-            remove_music(noise, "cuda")
-        torch.cuda.synchronize()
-        del noise
-        torch.cuda.empty_cache()
+    19 s for the first 2 min piece, 2026-11-28). Nothing of this run is kept. A cleaning started meanwhile waits
+    for it (two runs at once crashed the engine, 2026-11-28)."""
+    with _run_lock:
+        _models()
+        if torch.cuda.is_available():
+            noise = torch.randn(2, 3 * PIECE_S * SR, device="cuda") * 0.01   # 3 pieces: the same batch shapes as a file
+            with torch.no_grad():
+                voice, effects = _run_models(noise, "cuda")
+                mute_traces(noise, voice + effects)
+                del voice, effects
+            torch.cuda.synchronize()
+            del noise
+            torch.cuda.empty_cache()
 
 
 def _read_frames(stream, n):
@@ -231,6 +236,11 @@ def _pieces(fn, x, piece, join, batch, tick):
 def separate(x, device, tick=lambda frac: None):
     """x: (2, n) mix on `device` -> (voice, effects), both (2, n). The music is what is in neither.
     tick(done 0..1) is called often; it may raise Cancelled."""
+    with _run_lock:   # waits while warm_up runs
+        return _run_models(x, device, tick)
+
+
+def _run_models(x, device, tick=lambda frac: None):
     voice_net, effects_net = _models()
     voice_net.to(device), effects_net.to(device)
     half = device == "cuda"   # half precision on the GPU: about twice as fast
