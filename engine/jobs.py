@@ -1,7 +1,9 @@
 """Cleaning jobs (ROADMAP T0.5): "clean a sound" and "clean a file", run one at a time in a worker thread, with
 progress, cancel and a finish event. The cleaning itself is speech_only.py, unchanged (GPU first, CPU fallback):
 - "sound": clean_to_wav, chunk by chunk (2 / 5 / 15 min) into a WAV file (cleaned.wav), so it can play while it is
-  cleaned (old Naqi job_play). Extra field in its events: ready_s (seconds clean from the start), plays.
+  cleaned (old Naqi job_play). Extra fields in its events: ready_s (seconds clean from the start), plays, and for
+  "play" clean (the clean parts, [[from, to], ...] seconds) and front_s (where the cleaning is now): a jump of the
+  player (jump()) to a part not clean yet is cleaned first (T13.11, SPEC R53).
 - "file": clean_file, the sound of `src` without music written to `dst` (MP3, or MP4 with the picture), the
   original never changed.
 - "files" (Home, own files): each one cleaned into the day folder `out/YYYY-MM-DD`, one after the other (old Naqi
@@ -42,6 +44,7 @@ class Jobs:
         self.cancel = threading.Event()
         self._lock = threading.Lock()
         self._sent = 0.0
+        self._jump = (0, None)      # (number, seconds): the player's last jump in the running "Clean and play"
 
     def start(self, spec):
         """spec: {"kind": "sound", "src", "wav"}, {"kind": "file", "src", "dst", "kbps"?, "height"?},
@@ -80,7 +83,8 @@ class Jobs:
             if kind in ("sound", "play"):
                 self.job.update(ready_s=0.0, plays=False)
             if kind == "play":
-                self.job.update(text="Starting…", row_id=None, wav=None, title="", total_s=None)
+                self.job.update(text="Starting…", row_id=None, wav=None, title="", total_s=None, clean=[], front_s=0.0)
+                self._jump = (self._jump[0], None)
             if kind in ("files", "link"):
                 self.job.update(text="Starting…", saved=[], done=[], failed=[], last=None)
             job = dict(self.job)
@@ -93,6 +97,15 @@ class Jobs:
         if not self.job or self.job["id"] != job_id or self.job["state"] != "running":
             return False
         self.cancel.set()
+        return True
+
+    def jump(self, job_id, at):
+        """The player jumped to `at` seconds (T13.11): the running "Clean and play" cleans from there first when it
+        is not clean yet. False if that job is not running."""
+        job = self.job
+        if not job or job["id"] != job_id or job["state"] != "running" or job["kind"] != "play":
+            return False
+        self._jump = (self._jump[0] + 1, max(0.0, float(at)))
         return True
 
     def stop_all(self, wait_s=1.2):
@@ -269,7 +282,12 @@ class Jobs:
                 state.update(ready_s=seconds, plays=plays)
                 self._update(job_id, force=True, ready_s=seconds, plays=plays)
 
-            numbers = speech_only.clean_to_wav(src, cache, step, cancelled, ready)
+            def spans(parts, front):
+                self._update(job_id, force=True, clean=parts, front_s=front)
+
+            numbers = speech_only.clean_to_wav(src, cache, step, cancelled, ready,
+                                               wanted=lambda: self._jump if self._jump[1] is not None else None,
+                                               spans=spans)
             history.mark_ready(row_id)
             self._update(job_id, force=True, state="done", outcome="played", frac=1.0, result=cache, numbers=numbers,
                          text=f"{title} stays in your library.")

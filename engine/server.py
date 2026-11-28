@@ -5,6 +5,7 @@ On start it prints one line to stdout: {"port": <port>}. It stops on POST /shutd
 Electron process (NAQI_PARENT_PID) ends, so it never outlives the window.
 Routes: GET /health (state, the yt-dlp and Python versions in use), GET /gpu (graphics card), GET /events (event stream, server-sent events),
 POST /jobs (start a cleaning job, JSON body as in jobs.Jobs.start), GET /jobs/<id>, POST /jobs/<id>/cancel,
+POST /jobs/<id>/jump {"at": seconds} (the player jumped: a part not clean yet is cleaned first, T13.11),
 POST /kinds (audio or video per file), POST /pictures (a video's picture for the player, body as in picture.Pictures.start), GET /pictures/<id>,
 POST /pictures/<id>/cancel, GET /library (the side bar's items), POST /library/<id>/remove, POST /library/<id>/rate, POST /library/<id>/position ({at, length, shot}: where it stopped, T13.4),
 GET /library/<id>/wave (the shape of its cleaned sound, for the report page's sound strip), GET /library/<id>/muted
@@ -195,6 +196,11 @@ class Handler(BaseHTTPRequestHandler):
             self._start_job()
         elif self._job_path() and self._job_path()[1] == "cancel":
             self._json({"ok": _jobs.stop(self._job_path()[0])})
+        elif self._job_path() and self._job_path()[1] == "jump":
+            try:
+                self._json({"ok": _jobs.jump(self._job_path()[0], float(self._body().get("at")))})
+            except (ValueError, TypeError, AttributeError) as e:   # bad JSON or no time
+                self._json({"error": str(e)}, 400)
         elif self.path == "/kinds":
             self._kinds()
         elif self.path == "/pictures":
@@ -303,7 +309,7 @@ class Handler(BaseHTTPRequestHandler):
         """The page's <audio> / <video> read these (through Electron, which adds the token)."""
         if len(parts) == 2 and parts[0].isdigit() and parts[1] == "sound":
             row_id = int(parts[0])
-            self._send_file(_player.sound_path(row_id), hold=lambda: player.clean_edge(_jobs.job, row_id), keep_size=True)
+            self._send_file(_player.sound_path(row_id), hold=lambda pos: player.clean_edge(_jobs.job, row_id, pos), keep_size=True)
         elif len(parts) == 2 and parts[0].isdigit() and parts[1] == "original":
             self._send_file(_player.original_path(int(parts[0])))
         elif len(parts) == 3 and parts[0] == "pictures" and parts[1].isdigit() and parts[2] in ("part", "full"):
@@ -316,9 +322,9 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self._json({"error": "not found"}, 404)
 
-    def _send_file(self, path, hold=lambda: None, keep_size=False):
-        """A file with byte ranges. hold() -> the bytes that are final so far (None: all of it): a request past
-        them waits until they are, so the browser never plays the silence of the part not clean yet. The file is
+    def _send_file(self, path, hold=lambda pos: None, keep_size=False):
+        """A file with byte ranges. hold(pos) -> up to which byte, from pos, it is final so far (None: all of it;
+        pos: not yet): a request there waits until it is, so the browser never plays the silence of the part not clean yet. The file is
         opened for each piece only, so a cancelled cleaning or a Remove can still delete it.
         keep_size: the size first sent stays (cleaned.wav is cut to its exact length once all is clean, often a
         little shorter than the length guessed at the start, when the sound ends before the picture); the browser
@@ -354,10 +360,10 @@ class Handler(BaseHTTPRequestHandler):
         try:
             while pos <= b:
                 end = min(b + 1, pos + MEDIA_CHUNK)
-                edge = hold()
+                edge = hold(pos)
                 while edge is not None and edge <= pos:
                     time.sleep(0.05)   # not clean yet: the browser waits here
-                    edge = hold()
+                    edge = hold(pos)
                 if edge is not None:
                     end = min(end, edge)
                 with open(path, "rb") as f:

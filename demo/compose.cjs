@@ -17,74 +17,47 @@ const WORK = process.env.NAQI_DEMO_WORK
 const OUT = process.env.NAQI_DEMO_OUT
 const SOURCE = process.env.NAQI_DEMO_SOURCE
 const BEFORE_AT = Number(process.env.NAQI_DEMO_BEFORE_AT || 53)
-const BA_S = 4.5          // seconds of "before" and of "after"
-const MAX_S = 178         // the whole video stays under 3 minutes
+const BEFORE_S = 1.2      // "before" only a glimpse: the music is not meant to be heard (Yassine, 2026-11-28)
+const AFTER_S = 4         // "after": the cleaned sound at the same moment
+const MAX_S = 600         // no length limit (Yassine, 2026-11-28: normal speed, only the waits faster)
 const FPS = 30
 const sec = (s) => Math.round(s * FPS)
+const FF_CLEAN = 3        // waits for the cleaning (and the original sound loading) play 3x (Yassine, 2026-11-28)
+const FF_SAVE = 2         // the save's wait plays 2x
 
 const CHAPTERS = {
-  'ch-link': ['01', 'Clean and play a link', 'Paste a link from YouTube, TikTok, Facebook, X or any site yt-dlp supports'],
-  'ch-save': ['02', 'Save it', 'MP3 or MP4, made from the cleaned sound'],
-  'ch-report': ['03', 'Report a slip', 'Heard music? Mark the moment, and every new version is tested on it'],
-  'ch-rate': ['04', 'Rate it', 'Bad, Good or Perfect, kept with the file'],
-  'ch-drop': ['05', 'Your own files', 'Drag them in. The originals are never changed'],
-  'ch-theme': ['06', 'Light and dark', 'Follows Windows, or your own choice'],
-  'ch-files': ['07', 'Many files at once', 'Cleaned and saved into one folder per day'],
-  'ch-errors': ['08', 'Clear messages, quick cancel', 'Nothing freezes, nothing crashes'],
-  'ch-playlist': ['09', 'Whole playlists', 'A YouTube playlist, saved as MP3 or MP4'],
-  'ch-library': ['10', 'The library', 'Everything you cleaned, ready to play again']
+  'ch-link': ['01', 'Clean and play', 'Paste a link from YouTube or any site yt-dlp supports, or drop your own file'],
+  'ch-comforts': ['02', 'The player', 'Hear the original, theater mode, keep playing in a corner'],
+  'ch-save': ['03', 'Save it', 'MP3 or MP4, made from the cleaned sound']
 }
-const CH_S = 1.7
+const CH_S = 2.4
 
+// Short: the caption sits at the top, centred above the window, next to the chapter name
 function captions(m, ctx) {
   const n = (x, d = 0) => Number(x).toFixed(d)
   return {
-    boot: 'Naqi starts its cleaning engine',
-    ready: 'Ready, on the <em>RTX 4050</em> graphics card',
-    'go-link': 'One link: <em>Clean and play</em>. Nothing is saved unless you ask',
-    plays: 'It plays as soon as the first part is clean, while the rest is still being cleaned',
-    stream: 'The picture is streamed, in sync with the cleaned sound',
-    lit: 'The lit part of the bar is already clean, and it grows ahead of you',
-    'jump-in': 'Jump anywhere in the clean part',
-    'jump-edge': 'Past the clean part? It stops at the edge and plays on by itself',
-    pause: '<em>Space</em> plays and pauses, <em>M</em> mutes',
-    'done-link': 'The whole video is clean. Save turns on',
-    'saved-mp3': `MP3 saved in <em>${n(ctx.mp3s, 1)} s</em>, nothing is cleaned again`,
-    'saved-mp4': 'MP4 720p: the picture is downloaded only now, on Save',
-    'report-open': '<em>Report here</em> fills in the 6 seconds up to the playhead',
-    strip: 'The sound strip plays the cleaned sound. Muted parts show as gaps',
-    'from-to': '<em>From here</em> and <em>To here</em> set the moment by ear',
-    'slip-saved': 'Saved as a permanent test case, with a copy of the sound',
-    'back-player': 'Back returns to the paused player',
-    rated: 'Rated Perfect',
-    dropped: 'An AVI file: the window cannot show this picture as it is',
-    'avi-plays': 'So Naqi makes a quick picture copy, first a part, then all of it',
-    'picture-copy': 'Sound and picture in sync, cleaned while you watch',
-    light: 'The same window in light mode',
-    'three-files': 'Every file is tagged audio or video',
-    'removed-file': 'Take one out, or add more',
-    options: 'Options show only what applies: video size, MP3 quality, folder',
-    'files-go': 'The library shows each file while it is cleaned',
-    'files-done': 'All saved: <em>2 MP4 and 1 MP3</em> in today\'s folder',
-    'bad-link': 'A broken link gets a plain message, not a crash',
-    cancel: 'Started by mistake?',
-    cancelled: '<em>Cancel</em> stops it in under a second, and leaves no half file',
-    'playlist-options': 'A playlist link offers the whole playlist, with its save options',
-    picked: 'Pick a file: rate it, show it in its folder, or remove it',
-    replay: 'Plays again at once: its cleaned sound is kept',
-    'cleans-again': 'Kept sounds are tidied after 2 weeks or 5 GB. Then the file cleans again when played',
-    removed: 'Remove, with <em>Undo</em>',
-    undo: 'Back in the library',
-    'bad-opens-report': 'Rated <em>Bad</em>? Report a slip opens with the file filled in'
+    'go-link': 'Paste a link, then <em>Clean and play</em>',
+    // the first Clean and play step by step, with the times measured in this recording (Yassine, 2026-11-28)
+    downloaded: `1. Sound downloaded in <em>${n(ctx.download, 1)} s</em>`,
+    'first-clean': `2. First 2 minutes cleaned in <em>${n(ctx.clean, 1)} s</em>`,
+    'sound-plays': `3. Plays <em>${n(ctx.plays, 1)} s</em> after the click`,
+    plays: 'The rest is cleaned while it plays',
+    lit: 'The lit part of the bar is already clean',
+    jump: 'Jump past it: that part is cleaned first',
+    'jump-plays': 'and it plays from there',
+    original: '<em>Original</em>: the music it removed',
+    clean: '<em>Clean</em>: music gone, every word kept',
+    theater: 'Theater mode, key <em>T</em>',
+    corner: 'Leave the player: it plays on in a corner',
+    'back-player': 'Back at the same moment',
+    done: 'All clean: <em>Save</em> turns on',
+    gear: 'Speed, sleep timer, quality: one menu',
+    'saved-mp3': `MP3 saved in <em>${n(m.s, 1)} s</em>, nothing cleaned again`
   }[m.id]
 }
 
 // Zoom in on what matters, following the pointer: [seconds, zoom]
-const ZOOMS = {
-  lit: [5, 1.2], 'jump-edge': [4, 1.2], 'saved-mp3': [3, 1.2], 'saved-mp4': [3, 1.2], strip: [5, 1.2],
-  'from-to': [3, 1.2], rated: [2.2, 1.2], 'three-files': [3.5, 1.18], 'bad-link': [3.2, 1.2], cancelled: [3, 1.2],
-  'playlist-options': [3, 1.15], removed: [2.8, 1.2], 'cleans-again': [3, 1.2]
-}
+const ZOOMS = { lit: [2.6, 1.18], jump: [2.4, 1.18], gear: [2.2, 1.15], 'saved-mp3': [2.4, 1.18] }
 
 const read = (p) => fs.readFileSync(p, 'utf8')
 const ease = (t) => { t = Math.min(1, Math.max(0, t)); return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2 }
@@ -112,20 +85,29 @@ function build(quiet) {
 
   // Intro
   card('title', 3.4)
-  card('before', BA_S)
-  card('after', BA_S)
+  card('before', BEFORE_S)
+  card('after', AFTER_S)
   const bridgeAt = frames.length
   card('bridge', 1.9)
 
   // The recording: fast where it waits, chapter cards frozen on their moment
-  const start = first('boot').f
-  const end = Math.min(rec.length - 1, first('end').f + sec(2.5))
+  // the engine's start is left out: the video opens on Home with the engine just ready
+  const start = Math.max(first('boot').f, first('ready').f - sec(2.2))
+  const end = Math.min(rec.length - 1, first('end').f + sec(1))
   const fast = []
-  fast.push({ from: start, to: first('ready').f, x: 8 })
   marks.forEach((m, k) => {
     if (m.id !== 'ff+') return
     const stop = marks.slice(k + 1).find((n) => n.id === 'ff-')
-    fast.push({ from: m.f, to: stop ? stop.f : end, x: m.x || 4 })
+    const to = stop ? stop.f : end
+    fast.push({ from: m.f, to, x: FF_CLEAN })
+  })
+  const cuts = []
+  marks.forEach((m, k) => {
+    if (m.id !== 'cut+') return
+    const stop = marks.slice(k + 1).find((n) => n.id === 'cut-')
+    // marked as cuts by the recorder; now shown faster: the save's wait (just before saved-mp3) 2x, the original's loading 3x
+    const saving = marks.slice(k + 1).find((n) => !n.id.startsWith('cut'))?.id === 'saved-mp3'
+    fast.push({ from: m.f, to: stop ? stop.f : end, x: saving ? FF_SAVE : FF_CLEAN })
   })
   const speedAt = (r) => fast.find((s) => r >= s.from && r < s.to)
   const recOut = new Map()   // recording frame -> first output frame showing it
@@ -135,6 +117,8 @@ function build(quiet) {
   let prev = start - 1
   let ffStartOut = null
   while (pos <= end) {
+    const cut = cuts.find((c) => pos >= c.from && pos < c.to)
+    if (cut) { pos = cut.to; continue }
     const r = Math.floor(pos)
     for (const cm of chapterMarks) {
       if (cm.f > prev && cm.f <= r && !chapters.some((c) => c.id === cm.id)) {
@@ -188,18 +172,18 @@ function build(quiet) {
     if (rec[r].c[2] && !rec[r - 1].c[2]) clicks.push({ at: outOf(r), x: rec[r].c[0], y: rec[r].c[1], r })
   }
   const keys = marks.filter((m) => m.id === 'key').map((m) => ({ at: outOf(m.f), label: m.label }))
-  const mp3 = first('saved-mp3')
-  const mp3Click = mp3 && clicks.filter((c) => c.r < mp3.f).at(-1)
-  const ctx = { mp3s: mp3 && mp3Click ? (mp3.f - mp3Click.r) / FPS : 1 }
+  const at = (id) => first(id)?.f
+  const ctx = { download: (at('downloaded') - at('clicked')) / FPS, clean: (at('first-clean') - at('downloaded')) / FPS,
+    plays: (at('sound-plays') - at('clicked')) / FPS }
   const caps = []
   for (const m of marks) {
     const text = captions(m, ctx)
     if (!text) continue
     let from = outOf(m.f)
     const last = caps.at(-1)
-    if (last && from < last.from + sec(1.6)) from = last.from + sec(1.6)
+    if (last && from < last.from + sec(1.8)) from = last.from + sec(1.8)
     if (last) last.to = Math.min(last.to, from)
-    caps.push({ text, from, to: from + sec(3.2) })
+    caps.push({ text, from, to: from + sec(3.4) })
   }
   // a caption never runs into a chapter card
   for (const c of caps) for (const ch of chapters) if (c.from < ch.at && c.to > ch.at) c.to = ch.at
@@ -208,18 +192,18 @@ function build(quiet) {
   // same time slows the graphics card down
   const stats = [
     { value: 7.9, digits: 1, num: '7.9', unit: '×', what: '<b>faster than real time</b><br>a 41 min video in 5.2 min, RTX 4050' },
-    { value: 18, digits: 0, num: '18', unit: 's', what: '<b>from the click to the first word</b><br>the rest is cleaned while you watch' },
+    // measured 2026-11-28 without screen recording (this video's 2 min goose piece, the engine warmed at start)
+    { value: 16.4, digits: 1, num: '16.4', unit: 's', what: '<b>to clean the first 2 minutes</b><br>then it plays; longer in this video: recording the screen slows the card' },
     { value: 3.3, digits: 1, num: '3.3', unit: 'GB', what: '<b>graphics memory at most</b><br>fits a 6 GB card, any video length' },
     { value: 0, digits: 0, num: '0', unit: 'bytes', what: '<b>uploaded</b><br>everything runs on your PC' }
   ]
-  const credits = '<b>Videos used, all under Creative Commons Attribution (CC BY):</b><br>' +
-    '“Why is biodiversity important? – with Sir David Attenborough”, The Royal Society<br>' +
-    '“Wild Shorts – Places Afar”, North Devon Moving Image · “Guatemala: 12 Minute Documentary”, Opentiera<br>' +
-    'No narration was added. Apart from the “Before” clip, every sound is Naqi\'s own cleaned output.'
+  const credits = '<b>Video used, under Creative Commons Attribution (CC BY):</b><br>' +
+    '“Bar Headed Goose – The Magnificent Migrator”, Janardanan Wildlife, narrated by Samuel Jenkin<br>' +
+    'No narration was added. Apart from “Before” and “Original”, every sound is Naqi’s own cleaned output.'
 
   const tl = {
     rec: { w: meta.size.width, h: meta.size.height, scale: meta.scale }, firstRec: start, bridgeAt,
-    frames, chapters, caps, keys, clicks, stats, credits, beforeAt: BEFORE_AT, baSeconds: BA_S
+    frames, chapters, caps, keys, clicks, stats, credits, beforeAt: BEFORE_AT
   }
   return tl
 }
@@ -256,7 +240,7 @@ async function extractFrames() {
   const src = path.join(WORK, 'src')
   fs.rmSync(src, { recursive: true, force: true })
   fs.mkdirSync(src, { recursive: true })
-  spawnSync('ffmpeg', ['-v', 'error', '-ss', String(BEFORE_AT), '-t', String(BA_S), '-i', SOURCE, '-vf', 'fps=30,scale=1400:-2',
+  spawnSync('ffmpeg', ['-v', 'error', '-ss', String(BEFORE_AT), '-t', String(Math.max(BEFORE_S, AFTER_S)), '-i', SOURCE, '-vf', 'fps=30,scale=1400:-2',
     '-q:v', '2', path.join(src, '%04d.jpg')], { stdio: 'inherit' })
 }
 

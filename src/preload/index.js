@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld('naqi', {
   // { kind: 'files', files, out, fmt, height, kbps } or { kind: 'link', url, out, fmt, quality, playlist }
   startJob: (spec) => ipcRenderer.invoke('job-start', spec),
   cancelJob: (id) => ipcRenderer.invoke('job-cancel', id),
+  // The player jumped (T13.11): a part of the 'play' job not clean yet is cleaned first
+  jumpJob: (id, at) => ipcRenderer.invoke('job-jump', id, at),
   onJob: (fn) => ipcRenderer.on('engine-job', (_event, job) => fn(job)),
   // A video's picture for the player (engine/picture.py): spec = { src, folder, how? ('convert' to force a copy) }
   startPicture: (spec) => ipcRenderer.invoke('picture-start', spec),

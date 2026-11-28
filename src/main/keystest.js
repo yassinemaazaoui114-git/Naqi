@@ -4,8 +4,8 @@ import { join } from 'node:path'
 
 // Dev check for T10.1 (run with NAQI_SELFTEST=keys and NAQIE_DATA pointing to a folder named naqie-t10.1, outside
 // OneDrive; it is emptied first; GPU, about 2 min): the player keys on the real page, pressed as real key events.
-// A 5 min file is cleaned and played; while only its first part is clean, L pressed many times stops 3 s before the
-// clean edge (like the time bar) and playback waits there. Once all is clean: Left / Right 5 s, Shift + arrows 10 s,
+// A 5 min file is cleaned and played; while only its first part is clean, L pressed many times lands past the clean
+// part, which is cleaned first (T13.11) while playback waits there. Once all is clean: Left / Right 5 s, Shift + arrows 10 s,
 // J / L 10 s, K and Space play / pause, M mute, F fullscreen and back (also with Escape, which then leaves the
 // player open), the keys card (keys button, ?, a pressed key lit on it, Escape and a click outside close it, light
 // and dark screenshots), keys do nothing while typing in a box, Escape goes back to Home. Also the bar on the picture
@@ -60,16 +60,16 @@ export async function run(win, engine) {
     let s = await stats()
     check('it plays while only the first part is clean', s.live && s.ready > 0 && s.ready < s.length, `clean up to ${s.ready.toFixed(0)} of ${s.length.toFixed(0)} s`)
 
-    // A jump past the clean part: L many times stops 3 s before the edge and waits there, like the time bar
+    // A jump past the clean part (T13.11): L many times lands there, it is cleaned first and playback waits there
     await page(`document.querySelector('#player-play').focus()`)
     for (let i = 0; i < 20; i++) await press('l', [], 60)
     await sleep(300)
     s = await stats()
     const j = s.jumps.at(-1)
-    check('L past the clean part stops 3 s before its edge', s.live && j && near(j.to, s.ready - 3, 0.5),
+    check('L past the clean part lands there', s.live && j && near(j.to, j.asked, 0.5) && j.to > s.ready,
       j && `asked ${j.asked.toFixed(1)} s, went to ${j.to.toFixed(1)} s (clean up to ${s.ready.toFixed(0)} s)`)
-    check('... and says why', (await page(`document.querySelector('#watch-note').textContent`)).includes('lit part'))
-    check('... playback waits at the clean edge', await until(async () => (await stats()).waiting, 15000))
+    check('... and says it is cleaned first', (await page(`document.querySelector('#watch-note').textContent`)).startsWith('Cleaning this part first'))
+    check('... playback waits there', await until(async () => (await stats()).waiting, 15000))
     check('... and goes on when more is clean', await until(async () => (await stats()).at > j.to + 4, 120000), `at ${(await stats()).at.toFixed(1)} s`)
     check('cleaning done', await until(async () => !(await stats()).live, 120000))
 

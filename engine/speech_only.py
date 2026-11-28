@@ -40,6 +40,7 @@ CUT_SEARCH_S = 10            # each cut goes at the quietest 200 ms of the mix w
 XFADE_S = 0.05               # neighbouring chunks overlap this much, cross-faded (no click at a seam)
 PLAY_SLACK = 1.25            # playback starts only if the cleaning would stay ahead even this much slower...
 PLAY_LEAD_S = 5              # ...and at least this many seconds ahead of the playhead
+JUMP_NEAR_S = 30             # a jump this close after a clean part lets the cleaning go on from there (T13.11)
 
 # Music-trace check (SPEC R7a). The models only make music 20-28 dB quieter, so where music plays and little else
 # was kept, what was kept is mostly a rest of the music. Every 10 ms: when the music that was taken out is audible
@@ -76,6 +77,10 @@ _load_lock = threading.Lock()
 
 class Cancelled(Exception):
     pass
+
+
+class _Jumped(Exception):
+    """The player jumped to a part not clean yet (clean_to_wav): the block in work is dropped."""
 
 
 def duration_of(path):
@@ -149,8 +154,18 @@ def _models():
 
 
 def warm_up():
-    """Load the models now (takes a few seconds) so the first file starts right away."""
+    """Load the models now (takes a few seconds) so the first file starts right away. On the graphics card, also
+    run them once on a few seconds of quiet noise: the card sets itself up on its first run (the models moved to
+    it, its kernels and FFT plans made), which made the first cleaning after a start about 3 s slower (16.5 s ->
+    19 s for the first 2 min piece, 2026-11-28). Nothing of this run is kept."""
     _models()
+    if torch.cuda.is_available():
+        noise = torch.randn(2, 3 * PIECE_S * SR, device="cuda") * 0.01   # 3 pieces: the same batch shapes as a file
+        with torch.no_grad():
+            remove_music(noise, "cuda")
+        torch.cuda.synchronize()
+        del noise
+        torch.cuda.empty_cache()
 
 
 def _read_frames(stream, n):
@@ -498,6 +513,17 @@ class _Sound:
             if not self.end:
                 raise RuntimeError("Could not read any audio from the file.")
 
+    def skip(self, to):
+        """Decode on to sample `to`, keeping nothing before it. ffmpeg's own seek is not exact for every format (an
+        AAC sound landed up to 900 samples off), so the decoder goes on from the start; decoding runs about 1000x
+        realtime (a 41 min sound in 2 s)."""
+        self.forget(min(to, self.end))
+        while not self.eof and self.at < to:
+            n = min(to - self.at, 30 * SR)
+            got = len(_read_frames(self.dec.stdout, n))
+            self.eof = got < n
+            self.at += got
+
     def get(self, a, b):
         self.fill(b)
         return self.buf[a - self.at:b - self.at]
@@ -530,68 +556,174 @@ def _wav_header(frames):
                        b"data", data)
 
 
-def clean_to_wav(src, wav, progress=lambda frac: None, cancel=lambda: False, ready=lambda seconds, plays: None):
+def clean_to_wav(src, wav, progress=lambda frac: None, cancel=lambda: False, ready=lambda seconds, plays: None,
+                 wanted=lambda: None, spans=lambda parts, front: None):
     """Clean the sound of `src` (any audio/video file) into the WAV file `wav`, chunk by chunk (SPEC R14a), so it
     can be played while it is cleaned. The file has its full length from the start (silence where nothing is clean
     yet), so a player sees the whole duration. Each chunk is cleaned like clean_file does (BLOCK_S blocks with
     MARGIN_S of the neighbouring audio, read from outside the chunk too), cut at the quietest moment near its
     planned end and cross-faded into the next one over XFADE_S.
     After each chunk: ready(seconds clean from the start, plays); plays = playback can start now and stay ahead
-    of the cleaning (always true once all is clean). Returns measured numbers (like clean_file)."""
+    of the cleaning (always true once all is clean). Returns measured numbers (like clean_file).
+    Jump anywhere (ROADMAP T13.11, SPEC R53): wanted() -> (number, seconds) of the player's last jump, or None. When
+    the first part not clean from the jump on is not being cleaned right now, the block in work is dropped and the
+    cleaning goes there: from the quietest moment just before the jump to the end (or to the next clean part), then
+    the parts skipped, from the start. A part started after a jump keeps its first XFADE_S raw; the part before it
+    cross-fades into it once it is cleaned up to there, like two chunks. spans(parts, front): the clean parts as
+    [[from, to], ...] seconds and where the cleaning is now, before each ready()."""
     t0 = time.perf_counter()
     total_s = duration_of(src)
     n_est = round(total_s * SR)
-    planned = chunk_plan(n_est)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     if device == "cuda":
         torch.cuda.reset_peak_memory_stats()
     h = round(XFADE_S * SR / 2)
-    block, margin = BLOCK_S * SR, MARGIN_S * SR
-    sound = _Sound(src)
-    out = open(wav, "wb")
-    written, pending, muted_s, plays, first_s = 0, None, 0.0, False, 0.0
+    block, margin, near = BLOCK_S * SR, MARGIN_S * SR, JUMP_NEAR_S * SR
+    sound = None
+    out = open(wav, "w+b")
+    clean = []          # final parts, [from, to) in samples, sorted and merged; one starting after 0 has a raw head
+    end = None          # the sound's exact end, once a run has reached it
+    want, seen = 0, None   # where the player jumped last (samples), the number of that jump
+    wpos, pending, run_lo, front = 0, None, 0, 0   # the run in work: where it writes, its held-back end, its start
+    muted_s, plays, first_s, cleaned = 0.0, False, 0.0, 0
+
+    def covered(pos):
+        """The end of the clean part pos is in (its raw head counts), or None."""
+        for a, b in clean:
+            if (a - 2 * h if a else 0) <= pos < b:
+                return b
+        return None
+
+    def first_gap(pos):
+        """The first sample from pos on that is not clean, None when all of it is."""
+        while (b := covered(pos)) is not None:
+            pos = b
+        return None if end is not None and pos >= end else pos
+
+    def mark(a, b):
+        if b <= a:
+            return
+        parts = sorted(clean + [[a, b]])
+        clean[:] = parts[:1]
+        for p in parts[1:]:
+            if p[0] <= clean[-1][1]:
+                clean[-1][1] = max(clean[-1][1], p[1])
+            else:
+                clean.append(p)
+
+    def from_start():
+        return clean[0][1] if clean and clean[0][0] == 0 else 0
+
+    def report():
+        spans([[a / SR, b / SR] for a, b in clean], front / SR)
+        ready(from_start() / SR, plays)
+
+    def check_jump(s, e, frac=0.0):
+        """A new jump ends the block in work (_Jumped), unless its spot is cleaned in a moment anyway: right after
+        where the cleaning is (a new run would go on from there too), or in this block when what is left of it
+        takes no longer than a new run's first piece (the block's sound comes out all at once, at its end)."""
+        nonlocal want, seen
+        w = wanted()
+        if not w or w[0] == seen:
+            return
+        seen = w[0]
+        want = max(0, min(round(w[1] * SR), (end or n_est) - SR))
+        to = first_gap(want)
+        if to is None or s <= to < s + near or (s <= to < e and (1 - frac) * (e - s) <= CHUNKS_S[0] * SR):
+            return
+        raise _Jumped()
+
+    def sound_from(need):
+        """`sound` gives samples from `need` on: the same decoder goes on, or a new one from the start skips there."""
+        nonlocal sound
+        need = max(0, need)
+        if sound is None or sound.at > need:
+            if sound:
+                sound.close()
+            sound = _Sound(src)
+        sound.skip(need)
 
     def put(y, hold):
-        """Append y (n, 2) float32 to the file; the first samples are cross-faded with the end held back from
-        the chunk before. hold: keep the last 2h samples back for the next chunk."""
-        nonlocal written, pending
+        """Write y (n, 2) float32 at wpos; the first samples are cross-faded with the end held back from the chunk
+        before. hold: keep the last 2h samples back for the next chunk."""
+        nonlocal wpos, pending
         if pending is not None:
             w = np.linspace(0, 1, len(pending), dtype=np.float32)[:, None]
             y[:len(pending)] = pending * (1 - w) + y[:len(pending)] * w
             pending = None
         if hold:
             y, pending = y[:-2 * h], y[-2 * h:].copy()
+        out.seek(44 + wpos * 4)
         out.write((np.clip(y, -1, 1) * 32767).astype("<i2").tobytes())
         out.flush()   # a player may be reading the file right now
-        written += len(y)
+        wpos += len(y)
 
-    try:
-        out.write(_wav_header(n_est))
-        out.truncate(44 + n_est * 4)
-        t_clean = time.perf_counter()
-        a = 0
+    def join():
+        """The run reached the part cleaned after a jump: its held-back end cross-fades into that part's raw head."""
+        nonlocal wpos, pending
+        out.seek(44 + wpos * 4)
+        raw = np.frombuffer(out.read(len(pending) * 4), dtype="<i2").reshape(-1, 2).astype(np.float32) / 32767
+        w = np.linspace(0, 1, len(pending), dtype=np.float32)[:, None]
+        y, pending = pending * (1 - w) + raw * w, None
+        out.seek(44 + wpos * 4)
+        out.write((np.clip(y, -1, 1) * 32767).astype("<i2").tobytes())
+        out.flush()
+        wpos += len(y)
+
+    def plan(pos):
+        """Where a run for the first part not clean at pos starts: (first cut, first sample, first final sample).
+        Close after a clean part (or the start) it goes on from there; else from the quietest moment before pos."""
+        prev = max((b for a, b in clean if b <= pos), default=0)
+        if pos - prev >= near:
+            sound_from(pos - (2 * CUT_SEARCH_S + 2) * SR - margin)
+            sound.fill(pos + near)
+            if not (sound.eof and sound.end - pos < near):   # not right before the end
+                cut = _quietest(sound, pos - (CUT_SEARCH_S + 1) * SR, prev) or pos - SR
+                return cut, cut - h, cut + h
+        sound_from(prev - margin)
+        return prev, prev, prev
+
+    def run(a, s0, lo):
+        """Clean from s0 (cut a) to the end of the sound, or to the next clean part, chunk by chunk."""
+        nonlocal wpos, run_lo, front, end, muted_s, plays, first_s, cleaned, device
+        nxt = min((p[0] for p in clean if p[0] > s0), default=None)
+        lim = None if nxt is None else nxt - h   # the cut there: that part's raw head is [lim - h, lim + h)
+        planned = [a + c for c in chunk_plan((n_est if lim is None else lim) - a)]
+        # After a jump the player waits for the first piece: it is never longer than the first chunk (chunk_plan
+        # merges a short last piece into the one before, which made a jump near the end wait for up to 5 min)
+        first = a + CHUNKS_S[0] * SR
+        if s0 and (planned[0] if planned else (n_est if lim is None else lim)) > first + 2 * CUT_SEARCH_S * SR:
+            planned.insert(0, first)
+        wpos, run_lo, front, opening = s0, lo, s0, s0 == 0
+        t_run, done_before = time.perf_counter(), cleaned
+        report()   # the edge moves to where the cleaning is now
         for i in range(len(planned) + 1):
-            last, b = i == len(planned), None
-            s = max(0, a - h)   # every chunk starts and ends h early/late, for the crossfade
+            last = i == len(planned)
+            b = lim if last else None
+            s = s0 if i == 0 else max(0, a - h)   # every chunk starts and ends h early/late, for the crossfade
             while True:
                 if cancel():
                     raise Cancelled()
                 # The cut is found once the block that may hold it is next
                 if not last and b is None and s + block + margin + h >= planned[i] - CUT_SEARCH_S * SR:
                     b = _quietest(sound, planned[i], a)
-                    last = b is None   # the sound ended before this cut
+                    if b is None:   # the sound ended before this cut
+                        last, b = True, lim
                 stop = None if b is None else b + h   # None: the end of the sound, or a cut still far ahead
                 e = s + block if stop is None else min(s + block, stop)
+                check_jump(s, e)
                 sound.fill(e + margin)
                 e = min(e, sound.end)
-                lo, hi = max(0, s - margin), min(e + margin, sound.end)
-                x = torch.from_numpy(sound.get(lo, hi).T.copy())
+                lo_, hi = max(0, s - margin), min(e + margin, sound.end)
+                x = torch.from_numpy(sound.get(lo_, hi).T.copy())
+                done = sum(q - p for p, q in clean)
 
                 def tick(frac, s=s, e=e):
                     if cancel():
                         raise Cancelled()
+                    check_jump(s, e, frac)
                     if n_est:
-                        progress(min((s + frac * (e - s)) / n_est, 1.0))
+                        progress(min((done + frac * (e - s)) / n_est, 1.0))
 
                 try:
                     y, muted = remove_music(x.to(device), device, tick)
@@ -602,38 +734,67 @@ def clean_to_wav(src, wav, progress=lambda frac: None, cancel=lambda: False, rea
                     torch.cuda.empty_cache()
                     device = "cpu"
                     y, muted = remove_music(x, device, tick)
-                muted_s += float(muted[(s - lo) // TRACE_HOP:(e - lo) // TRACE_HOP].sum()) * TRACE_HOP / SR
-                chunk_done = e == stop or (last and sound.eof and e >= sound.end)
-                put(y[:, s - lo:e - lo].T.cpu().numpy(), hold=chunk_done and not last)
+                muted_s += float(muted[(s - lo_) // TRACE_HOP:(e - lo_) // TRACE_HOP].sum()) * TRACE_HOP / SR
+                chunk_done = e == stop or (stop is None and last and sound.eof and e >= sound.end)
+                put(y[:, s - lo_:e - lo_].T.cpu().numpy(), hold=chunk_done and stop is not None)
+                cleaned += e - s
+                mark(lo, wpos)
                 del x, y, muted
                 sound.forget(e - 2 * h - margin)   # the next block (or chunk) reads from here on
+                front = e
                 if chunk_done:
                     break
                 s = e
             first_s = first_s or time.perf_counter() - t0
-            speed = written / SR / (time.perf_counter() - t_clean)
-            plays = plays or last or keeps_ahead(written / SR, [p / SR for p in planned[i + 1:]] + [total_s], speed)
             if last:
-                break
-            ready(written / SR, plays)
+                if lim is None:
+                    end = wpos
+                else:
+                    join()
+                    mark(lo, wpos)
+                return
+            if opening and not plays:
+                speed = (cleaned - done_before) / SR / (time.perf_counter() - t_run)
+                plays = keeps_ahead(from_start() / SR, [p / SR for p in planned[i + 1:]] + [total_s], speed)
+            report()
             a = b
-        out.truncate(44 + written * 4)   # the exact length (the duration read before can be a little off)
+
+    try:
+        out.write(_wav_header(n_est))
+        out.truncate(44 + n_est * 4)
+        while True:
+            pos = first_gap(want)
+            pos = first_gap(0) if pos is None else pos
+            if pos is None:
+                break
+            try:
+                run(*plan(pos))
+            except _Jumped:
+                if pending is not None:   # the end of the chunk before: final as it is, the next run goes on after it
+                    held, pending = pending, None
+                    put(held, hold=False)
+                    mark(run_lo, wpos)
+                front = first_gap(want) or 0
+            report()
+        out.truncate(44 + end * 4)   # the exact length (the duration read before can be a little off)
         out.seek(0)
-        out.write(_wav_header(written))
+        out.write(_wav_header(end))
         out.close()
-        ready(written / SR, True)
+        spans([[0, end / SR]], end / SR)
+        ready(end / SR, True)
     finally:
         out.close()
-        sound.close()
+        if sound:
+            sound.close()
     seconds = time.perf_counter() - t0
     return {
-        "duration_s": written / SR,
+        "duration_s": end / SR,
         "seconds": seconds,
         "first_chunk_s": first_s,
-        "speed_x": written / SR / seconds if seconds else 0.0,
+        "speed_x": end / SR / seconds if seconds else 0.0,
         "device": device,
         "peak_vram_mb": torch.cuda.max_memory_reserved() / 2**20 if device == "cuda" else 0.0,
-        "muted_fraction": muted_s * SR / written if written else 0.0,
+        "muted_fraction": muted_s * SR / end if end else 0.0,
     }
 
 

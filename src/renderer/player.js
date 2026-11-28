@@ -2,7 +2,8 @@
 // on the engine's cleaned.wav; while it is still cleaned the engine holds back every byte that is not clean yet, so
 // the <audio> just waits at the clean edge and goes on by itself. The picture is a muted <video> that follows the
 // sound: an own video's file (or a copy the browser can play, first part then full), or a link's stream.
-// Jumps go only inside the clean part (lit on the time bar).
+// The clean parts are lit on the time bar. A jump to a part not clean yet asks the engine to clean it first (T13.11,
+// SPEC R53): the sound waits there until it is, then goes on.
 import { icon } from './design/icons.js'
 import { detailsButton } from './details.js'
 import * as pages from './pages.js'
@@ -11,7 +12,6 @@ import { seg } from './seg.js'
 const $ = (sel, root = document) => root.querySelector(sel)
 
 const MEDIA = 'naqi-media://engine'
-const JUMP_MARGIN_S = 3      // a jump lands at least this far before the part not clean yet (old Naqi)
 const NOTE_MS = 4000
 const SYNC_JUMP_S = 0.25     // picture further off than this jumps; closer, its speed is nudged (±10%)...
 const SYNC_FAR_S = 0.03      // ...or more firmly (±30%) while it is further off than this (the muted picture only)
@@ -34,6 +34,7 @@ const volume = $('#volume')
 const p = {
   id: null, item: null,
   live: false, ready: 0, length: 0,  // still cleaned: clean from the start up to `ready` seconds
+  clean: [], front: 0, jobId: null,  // ...its clean parts [[from, to], ...] (after a jump, more than one), where it cleans now
   waiting: false,                    // the sound reached the clean edge and waits
   pic: null,                         // picture description from the engine
   using: null,                       // the picture now shown: 'part' | 'full' | 'stream' | null
@@ -50,7 +51,7 @@ const p = {
 // Measured by the self-test: start, sync of every shown frame, waits at the clean edge
 const stats = { firstPlaying: null, sync: [], waits: [], jumps: [], frames: [] }
 window.naqiPlayerStats = () => ({ ...stats, now: performance.now(), at: audio.currentTime, using: p.using,
-  waiting: p.waiting, ready: p.ready, live: p.live, length: p.length, mutes: p.mutes, id: p.id,
+  waiting: p.waiting, ready: p.ready, clean: p.clean, front: p.front, live: p.live, length: p.length, mutes: p.mutes, id: p.id,
   corner: !document.querySelector('#corner').hidden, paused: audio.paused, ended: audio.ended, duration: audio.duration, readyState: audio.readyState, rate: audio.playbackRate, pitch: audio.preservesPitch })
 
 const clock = (s) => {
@@ -62,7 +63,15 @@ const clock = (s) => {
 }
 const cleanError = (e) => e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 const length = () => p.length || (Number.isFinite(audio.duration) ? audio.duration : 0)
-const cleanUpTo = () => (p.live ? p.ready : length())
+// The clean part that holds t, or null (all of it once the item is clean)
+const partAt = (t) => (p.live ? p.clean.find(([a, b]) => a <= t && t < b) ?? null : [0, Infinity])
+const cleanAt = (t, room = 0) => { const s = partAt(t); return !!s && t + room <= s[1] }
+const cleanShare = () => (p.live ? Math.min(1, p.clean.reduce((n, [a, b]) => n + b - a, 0) / (length() || Infinity)) : 1)
+// Every jump goes to the engine while the item is cleaned: when the first part not clean from there is not the one
+// being cleaned, the cleaning moves there (engine/speech_only.py clean_to_wav decides)
+function askClean(at) {
+  if (p.live && p.jobId !== null) window.naqi.jumpJob(p.jobId, at).catch(() => {})
+}
 
 // ---------- Opening and closing ----------
 // Plays library item `id`; job: the running "Clean and play" job when it is this item. Throws the engine's
@@ -75,6 +84,7 @@ export async function open(id, job = null, { corner: inTheCorner = false } = {})
   close({ keepPage: true })
   openSave(item.save, await window.naqi.getSettings())
   Object.assign(p, { id, item, live: item.live, ready: item.live ? job?.ready_s || 0 : 0,
+    clean: item.live ? job?.clean || [[0, job?.ready_s || 0]] : [], front: job?.front_s || 0, jobId: job?.id ?? null,
     length: item.length || 0, waiting: false, pic: null, using: null, partS: 0, converted: false, played: false })
   Object.assign(stats, { firstPlaying: null, sync: [], waits: [], jumps: [] })
   $('#watch-title').textContent = item.title
@@ -89,6 +99,7 @@ export async function open(id, job = null, { corner: inTheCorner = false } = {})
   // Where it stopped last time (T13.4). Past the clean part the sound simply waits there until it is clean.
   if (item.at) {
     audio.currentTime = item.at
+    askClean(item.at)
     showNote(`Back where you stopped, at ${clock(item.at)}.`)
   }
   setLevel(Number(volume.value))
@@ -523,7 +534,7 @@ function stepFrame(dir) {
   const d = frameS()
   const start = (fr.pending ?? fr.shown) + dir * d   // a press before the last step's frame showed goes on from it
   if (start < -d / 2) return
-  if (dir > 0 && p.live && start > p.ready - JUMP_MARGIN_S) return showNote('Only the lit part is clean so far.')
+  if (dir > 0 && !cleanAt(start, d)) return showNote('Only the lit parts are clean so far.')
   if (dir > 0 && ((p.using === 'part' && start > p.partS - 0.3) || (video.duration && start + d > video.duration))) return
   fr.pending = fr.stepAt = Math.max(0, start)
   stats.frames.push({ from: fr.shown, to: fr.pending, d })
@@ -551,17 +562,16 @@ $('#report-here').addEventListener('click', () => {
   window.dispatchEvent(new CustomEvent('naqi-report-here', { detail: { id: p.id, at: audio.currentTime } }))
 })
 
-// Jumps go only inside the clean part (old SPEC R14b)
+// Jump anywhere (T13.11; before, jumps stayed inside the clean part, old SPEC R14b): a spot not clean yet is cleaned
+// first and the sound waits there
 function jump(to) {
   if (p.id === null) return
   const len = length()
-  let at = Math.max(0, Math.min(to, len || to))
-  if (p.live && at > p.ready - JUMP_MARGIN_S) {
-    at = Math.max(0, p.ready - JUMP_MARGIN_S)
-    showNote('Only the lit part is clean so far.')
-  }
+  const at = Math.max(0, Math.min(to, len || to))
   stats.jumps.push({ asked: to, to: at, t: performance.now() })
   audio.currentTime = at
+  askClean(at)
+  if (p.live && !cleanAt(at)) showNote('Cleaning this part first. It plays in a moment.')
   draw()
 }
 
@@ -574,17 +584,17 @@ timebar.addEventListener('pointermove', (e) => {
   const len = length()
   if (!len) return
   const f = fracAt(e)
-  const blocked = p.live && f * len > p.ready
+  const blocked = p.live && !cleanAt(f * len)
   const part = p.dragging ? null : mutedAt(f * timebar.clientWidth)
   showSpan(part)
   previewAt(f * len, f * timebar.clientWidth)
   tip.dataset.blocked = blocked
-  tip.textContent = blocked ? `${clock(f * len)} · not clean yet` : part ? `Muted ${clock(part[0])} – ${clock(part[1])}` : clock(f * len)
+  tip.textContent = blocked ? `${clock(f * len)} · not clean yet, a click cleans it first` : part ? `Muted ${clock(part[0])} – ${clock(part[1])}` : clock(f * len)
   // Centred on the pointer, but never past the screen's edge (the bar sits inside it)
   const w = timebar.clientWidth
   const half = tip.offsetWidth / 2
   tip.style.left = `${Math.min(w + TIP_ROOM - half, Math.max(half - TIP_ROOM, f * w))}px`
-  if (p.dragging) drawTime(Math.min(f * len, cleanUpTo()))
+  if (p.dragging) drawTime(f * len)
 })
 timebar.addEventListener('pointerleave', () => { showSpan(null); hidePreview() })
 timebar.addEventListener('pointerdown', (e) => {
@@ -592,7 +602,7 @@ timebar.addEventListener('pointerdown', (e) => {
   timebar.setPointerCapture(e.pointerId)
   timebar.classList.add('is-dragging')
   p.dragging = true
-  drawTime(Math.min(fracAt(e) * length(), cleanUpTo()))
+  drawTime(fracAt(e) * length())
 })
 timebar.addEventListener('pointerup', (e) => {   // the jump comes on release (old Naqi)
   if (!p.dragging) return
@@ -642,8 +652,7 @@ pvVideo.addEventListener('loadedmetadata', () => { pv.metaAt = performance.now()
 
 function previewAt(t, x) {
   const url = previewUrl()
-  const limit = p.using === 'part' ? p.partS : cleanUpTo()
-  if (!url || t > limit) return hidePreview()
+  if (!url || !cleanAt(t) || (p.using === 'part' && t > p.partS)) return hidePreview()
   if (url !== pv.src) resetPreview(url)
   if (pv.failed) return hidePreview()
   pv.on = true
@@ -1351,9 +1360,12 @@ window.naqi.onJob((j) => {
   else if (j.kind === 'play' && j.row_id) finished.delete(j.row_id)   // cleaned again
   if (j.kind !== 'play' || j.row_id !== p.id || p.id === null) return
   if (j.total_s) p.length = j.total_s
+  p.jobId = j.id
   if (j.state === 'running') {
-    if ((j.ready_s || 0) > p.ready) loadMutes()   // a new part is clean: its muted parts show
+    const before = cleanShare()
     p.ready = Math.max(p.ready, j.ready_s || 0)
+    if (j.clean) { p.clean = j.clean; p.front = j.front_s || 0 }
+    if (cleanShare() > before) loadMutes()   // a new part is clean: its muted parts show
     return draw()
   }
   if (j.state === 'done') { p.live = false; loadMutes(); if (sv.info) sv.info.ready = sv.info.can; drawSave(); return draw() }
@@ -1611,7 +1623,7 @@ function metaText() {
   const it = p.item
   const parts = [it.from]
   if (p.live && p.waiting) parts.push('Waiting for the cleaning…')
-  else if (p.live) parts.push(`Cleaning… ${length() ? Math.min(100, Math.floor(p.ready * 100 / length())) : 0}% clean`)
+  else if (p.live) parts.push(`Cleaning… ${Math.floor(cleanShare() * 100)}% clean`)
   return parts.join(' · ')
 }
 
@@ -1632,13 +1644,16 @@ function draw() {
   timebar.style.setProperty('--cleaned', clean)
   peek.style.setProperty('--cleaned', clean)
   timebar.dataset.cleaning = p.live
+  timebar.style.setProperty('--front', p.live && len ? Math.min(1, p.front / len) : clean)
+  drawParts(len)
   drawMutes()
   timebar.setAttribute('aria-valuemax', Math.round(len))
   if (!p.dragging) drawTime(audio.currentTime)
   $('#t-len').textContent = clock(len)
   const tag = $('#clean-tag')
   tag.hidden = !p.live
-  tag.textContent = `Clean up to ${clock(p.ready)}`
+  const here = partAt(audio.currentTime)
+  tag.textContent = here ? `Clean up to ${clock(here[1])}` : 'Cleaning this part first'
   const playing = !audio.paused && !audio.ended
   if (playBtn.getAttribute('aria-pressed') !== String(playing)) {
     playBtn.setAttribute('aria-pressed', playing)
@@ -1648,6 +1663,24 @@ function draw() {
   $('#watch-meta').textContent = metaText()
   drawBar()
   drawCorner()
+}
+
+// The clean parts after the first one (T13.11), lit like it; the first one is .timebar-clean (it grows from the start)
+const partsBox = document.createElement('div')
+partsBox.className = 'timebar-parts'
+lines.querySelector('.timebar-played').before(partsBox)
+let partsKey = ''
+function drawParts(len) {
+  const later = p.live && len ? p.clean.filter(([a]) => a > 0) : []
+  const key = later.map(([a, b]) => `${a}-${b}`).join() + `|${len}`
+  if (key === partsKey) return
+  partsKey = key
+  while (partsBox.children.length > later.length) partsBox.lastChild.remove()
+  while (partsBox.children.length < later.length) partsBox.append(document.createElement('div'))
+  later.forEach(([a, b], i) => {
+    partsBox.children[i].style.left = `${(a / len) * 100}%`
+    partsBox.children[i].style.width = `${((Math.min(b, len) - a) / len) * 100}%`
+  })
 }
 
 // The time moves smoothly while the player is open (in its page or in the corner)

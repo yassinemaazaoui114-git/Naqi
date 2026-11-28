@@ -140,11 +140,12 @@ export async function run(win, engine) {
     await clickBar(0.9)
     st = await stats()
     const j = st.jumps.at(-1)
-    check('D. a jump past the clean part stops 3 s before its edge', j && Math.abs(j.to - (st.ready - 3)) < 0.5, j && `asked ${j.asked.toFixed(0)} s, went to ${j.to.toFixed(1)} s (clean up to ${st.ready.toFixed(0)} s)`)
-    check('D. ... and says why', (await page(`document.querySelector('#watch-note').textContent`)).includes('lit part'))
-    check('D. playback waits at the clean edge', await until(async () => (await stats()).waiting, 15000))
+    // Jump anywhere (T13.11): the spot is cleaned first, playback waits there
+    check('D. a jump past the clean part lands there', j && Math.abs(j.to - j.asked) < 0.5 && j.to > st.ready, j && `asked ${j.asked.toFixed(0)} s, went to ${j.to.toFixed(1)} s (clean up to ${st.ready.toFixed(0)} s)`)
+    check('D. ... and says it is cleaned first', (await page(`document.querySelector('#watch-note').textContent`)).startsWith('Cleaning this part first'))
+    check('D. playback waits there', await until(async () => (await stats()).waiting, 15000))
     await shot('4-waiting.png')
-    const edge = st.ready
+    const edge = j.to
     check('D. ... and goes on by itself when more is clean', await until(async () => (await stats()).at > edge + 2, 120000),
       (await stats()).waits.filter((w) => w.at > edge - 2).map((w) => `waited ${w.s.toFixed(1)} s at ${w.at.toFixed(0)} s`).join(', '))
     check('D. the picture switches to the full copy', await until(async () => (await stats()).using === 'full', 120000))

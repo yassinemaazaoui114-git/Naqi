@@ -361,7 +361,8 @@ button:disabled { cursor: default; }
 @keyframes sheen { from { background-position: -60% 0; } to { background-position: 160% 0; } }
 
 /* ---------- Clean time bar (the player): the clean part glows, the not-yet-clean part is hatched;
-   the playhead can only go up to the clean edge. JS sets --cleaned (0..1) and --played (0..1). ---------- */
+   JS sets --cleaned (0..1, the part clean from the start), --played (0..1) and --front (0..1, where it cleans now;
+   after a jump, T13.11, the later clean parts are lit in .timebar-parts). ---------- */
 .timebar {
   --cleaned: 0; --played: 0;
   position: relative; height: 20px; cursor: pointer; touch-action: none;
@@ -382,6 +383,11 @@ button:disabled { cursor: default; }
   transform-origin: left; transform: scaleX(var(--cleaned));
   transition: transform 600ms var(--ease-out);
 }
+.timebar-parts > div {
+  position: absolute; top: 0; bottom: 0; border-radius: var(--r-full);
+  background: color-mix(in srgb, var(--clean) 38%, var(--sunken));
+  transition: left 600ms var(--ease-out), width 600ms var(--ease-out);
+}
 .timebar-played { background: var(--clean); transform-origin: left; transform: scaleX(var(--played)); }
 /* The muted part under the pointer: a thin bracket around its pinch (its times are in the tip) */
 .timebar-span {
@@ -393,7 +399,7 @@ button:disabled { cursor: default; }
 /* The clean edge: a short bright line that breathes while cleaning goes on */
 .timebar-edge {
   position: absolute; top: 2px; bottom: 2px; width: 2px; margin-left: -1px; border-radius: 2px;
-  left: calc(var(--cleaned) * 100%);
+  left: calc(var(--front, var(--cleaned)) * 100%);
   background: var(--clean); box-shadow: 0 0 10px 2px var(--clean-glow);
   transition: left 600ms var(--ease-out);
 }

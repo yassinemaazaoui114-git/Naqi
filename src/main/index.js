@@ -194,6 +194,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('engine-restart', () => engine.restart())
   ipcMain.handle('job-start', (_event, spec) => engine.call('/jobs', spec))
   ipcMain.handle('job-cancel', (_event, id) => engine.call(`/jobs/${Number(id)}/cancel`, {}))
+  ipcMain.handle('job-jump', (_event, id, at) => engine.call(`/jobs/${Number(id)}/jump`, { at: Number(at) }))
   ipcMain.handle('picture-start', (_event, spec) => engine.call('/pictures', spec))
   ipcMain.handle('picture-cancel', (_event, id) => engine.call(`/pictures/${Number(id)}/cancel`, {}))
   ipcMain.handle('player-open', (_event, id, action, height) =>
@@ -272,7 +273,7 @@ app.whenReady().then(async () => {
     side: () => import('./sidetest'), settings: () => import('./settingstest'), tray: () => import('./traytest'),
     share: () => import('./sharetest'), frame: () => import('./frametest'), upright: () => import('./uprighttest'),
     resume: () => import('./resumetest'), preview: () => import('./previewtest'), queue: () => import('./queuetest'),
-    slips: () => import('./slipstest'), original: () => import('./originaltest') }
+    slips: () => import('./slipstest'), original: () => import('./originaltest'), jump: () => import('./jumptest') }
   // Self-tests run silent (Yassine, 2026-11-27): the window's sound is muted, the player itself is unchanged
   if (process.env.NAQI_SELFTEST) win.webContents.setAudioMuted(true)
   if (tests[process.env.NAQI_SELFTEST]) {

@@ -69,34 +69,38 @@ def main():
             sounds[src] = decode(os.path.join(REC, "sound", src.replace("/", "_") + ".bin"))
         return sounds[src]
 
-    # The recording at normal speed: find runs where one item plays on smoothly
-    runs, cur = [], None
+    # The recording at normal speed: for each sound (the cleaned one, the original), the runs where it plays on
+    # smoothly; its loudness follows the page frame by frame, so the Clean / Original cross-fade is heard as it was
+    runs, open_runs = [], {}
     for i, f in enumerate(frames):
-        m = None
+        playing = {}
         if f.get("r") is not None and not f.get("ff") and f.get("card") != "chapter":
-            ms = rec[f["r"]]["m"]
-            m = ms[0] if ms else None
-        if m and cur and cur["src"] == m["s"] and cur["last"] == i - 1 and 0 < m["at"] - cur["at"] < 0.25:
-            cur["k"].append((i, m["at"], m["v"]))
-            cur["last"], cur["at"] = i, m["at"]
-            continue
-        if m and cur and cur["src"] == m["s"] and cur["last"] == i - 1 and abs(m["at"] - cur["at"]) < 1e-3:
-            cur["last"] = i   # the same sample again: the page reported late, keep going
-            cur["k"].append((i, None, m["v"]))
-            continue
-        cur = None
-        if m:
-            cur = {"src": m["s"], "k": [(i, m["at"], m["v"])], "last": i, "at": m["at"]}
-            runs.append(cur)
-    link_src = runs[0]["src"] if runs else None
+            playing = {m["s"]: m for m in rec[f["r"]]["m"]}
+        for src in list(open_runs):
+            if src not in playing:
+                del open_runs[src]
+        for src, m in playing.items():
+            cur = open_runs.get(src)
+            if cur and cur["last"] == i - 1 and 0 < m["at"] - cur["at"] < 0.25:
+                cur["k"].append((i, m["at"], m["v"]))
+            elif cur and cur["last"] == i - 1 and abs(m["at"] - cur["at"]) < 1e-3:
+                cur["k"].append((i, None, m["v"]))   # the same sample again: the page reported late, keep going
+            else:
+                cur = open_runs[src] = {"src": src, "k": [(i, m["at"], m["v"])]}
+                runs.append(cur)
+            cur["last"] = i
+            if m["at"] is not None:
+                cur["at"] = m["at"]
     for run in runs:
         i0 = run["k"][0][0]
         offs = [at - (i - i0) / FPS for i, at, _ in run["k"] if at is not None]
         anchor = float(np.median(offs))
         n = (run["k"][-1][0] - i0 + 1) * PER
-        vol = float(np.median([v for _, _, v in run["k"]]))
-        seg = take(sound(run["src"]), anchor, n) * vol
+        vols = np.array([v for _, _, v in run["k"]], np.float32)
+        env = np.interp(np.arange(n) / PER, np.arange(len(vols)) + 0.5, vols).astype(np.float32)[:, None]
+        seg = take(sound(run["src"]), anchor, n) * env
         track[i0 * PER:i0 * PER + n] += fade(seg)
+    link_src = next((r["src"] for r in runs if not r["src"].endswith("/original")), None)
 
     # Before / after
     orig = decode(SOURCE)
@@ -141,7 +145,7 @@ def main():
         w.setframerate(SR)
         w.writeframes(pcm.tobytes())
     json.dump(levels, open(os.path.join(WORK, "levels.json"), "w"))
-    played = sum((r["k"][-1][0] - r["k"][0][0] + 1) for r in runs) / FPS
+    played = len({i for r in runs for i, _, _ in r["k"]}) / FPS
     print(f"soundtrack: {n_out / FPS:.0f} s, {len(runs)} played parts ({played:.0f} s of app sound), link sound {link_src}")
 
 

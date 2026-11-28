@@ -1,7 +1,8 @@
 """The player's sound and picture (ROADMAP T4.1, SPEC R8, R12; old SPEC R14d). No UI code.
 - Sound: what a library item plays (history.play_path: its cleaned.wav, or a saved file once the cache is gone),
-  served with byte ranges. While "Clean and play" still writes it, every byte past the clean part is held back
-  until it is clean, so the browser's <audio> just sees a slow network and waits (SPEC R8, option B).
+  served with byte ranges. While "Clean and play" still writes it, every byte outside the clean parts is held back
+  until it is clean, so the browser's <audio> just sees a slow network and waits (SPEC R8, option B). After a jump
+  (T13.11) there can be several clean parts, the cleaning going on where the player is.
 - Picture: a muted <video> that follows the sound. An own video gives its picture from the file, or from a copy
   the browser can play (picture.py, first part then full); a link's picture is streamed (video only, up to 1080p
   or the size picked in the settings menu, found with yt-dlp; nothing is downloaded) through this engine, which adds the headers the site wants.
@@ -259,35 +260,43 @@ class Player:
 
     # ----- The muted parts on the player's time bar (ROADMAP T10.2b) -----
     def muted(self, row_id, job):
-        """Where row's cleaned sound was muted: {"upto": seconds read, "parts": [[from, to], ...]}. Read from the
-        same cleaned sound as the strip: a muted moment is exact silence there (the music-trace check sets it to 0,
-        real quiet never is), so stretches of at least MUTED_MIN_S of it are the muted parts. While it is cleaned,
-        only the clean part is read, and each call goes on from where the last one stopped."""
+        """Where row's cleaned sound was muted: {"upto": seconds read from the start, "parts": [[from, to], ...]}.
+        Read from the same cleaned sound as the strip: a muted moment is exact silence there (the music-trace check
+        sets it to 0, real quiet never is), so stretches of at least MUTED_MIN_S of it are the muted parts. While it
+        is cleaned, only the clean parts are read, each one by its own reader that goes on from where the last call
+        stopped; once two parts meet, the earlier reader reads on through the later one (which is dropped)."""
         r = history.get_row(row_id)
         if not r:
             raise ValueError("Not in the library any more.")
         path = history.play_path(r) or ""
         if not os.path.isfile(path):
             raise ValueError("The cleaned file was moved or deleted.")
-        edge = clean_edge(job, row_id)
-        key = (path, os.path.getmtime(path), os.path.getsize(path)) if edge is None else (path, None, None)
+        spans = clean_spans(job, row_id)
+        key = (path, os.path.getmtime(path), os.path.getsize(path)) if spans is None else (path, None, None)
         with self._mute_lock:
             m = self.mutes.get(row_id)
             if not m or m["key"][0] != path or (m["key"][1] is not None and m["key"] != key):
-                m = self.mutes[row_id] = {"key": key, "frames": 0, "parts": [], "open": None, "done": False}
+                m = self.mutes[row_id] = {"key": key, "readers": [], "done": False}
             if not m["done"]:
-                if path.lower().endswith(".wav"):
-                    _scan_wav(m, path, edge)
-                else:   # a saved MP3 / MP4 once the cache is gone: read it all at once with ffmpeg
-                    _scan_frames(m, _decoded_frames(path))
-                    m["done"] = True
-                if edge is None:
+                if not path.lower().endswith(".wav"):   # a saved MP3 / MP4 once the cache is gone: all at once
+                    m["readers"] = [_reader(0)]
+                    _scan_frames(m["readers"][0], _decoded_frames(path))
+                elif spans is None:   # all clean: one reader from the start reads on to the end
+                    if len(m["readers"]) != 1 or m["readers"][0]["start"]:
+                        m["readers"] = [_reader(0)]
+                    _scan_wav(m["readers"][0], path, None)
+                else:
+                    m["readers"] = _scan_spans(m["readers"], path, spans)
+                if spans is None:
                     m["key"], m["done"] = key, True
-                    _close_run(m, m["frames"])
-            parts = [list(p) for p in m["parts"]]
-            if m["open"] is not None and m["frames"] - m["open"] >= MUTED_MIN_FRAMES:   # muted up to the clean edge
-                parts.append([round(m["open"] / 100, 2), round(m["frames"] / 100, 2)])
-            return {"upto": round(m["frames"] / 100, 2), "parts": parts}
+                    _close_run(m["readers"][0], m["readers"][0]["frames"])
+            parts = []
+            for r in m["readers"]:
+                parts += [list(p) for p in r["parts"]]
+                if r["open"] is not None and r["frames"] - r["open"] >= MUTED_MIN_FRAMES:   # muted up to its edge
+                    parts.append([round(r["open"] / 100, 2), round(r["frames"] / 100, 2)])
+            first = m["readers"][0] if m["readers"] and not m["readers"][0]["start"] else None
+            return {"upto": round(first["frames"] / 100, 2) if first else 0, "parts": sorted(parts)}
 
     def sound_path(self, row_id):
         r = history.get_row(row_id)
@@ -377,6 +386,24 @@ def _shape(path):
     return {"length": round(len(x) / WAVE_RATE, 3), "peaks": [round(float(v), 3) for v in peaks]}
 
 
+def _reader(start):
+    """A muted-parts reader from frame `start` (10 ms each) on."""
+    return {"start": start, "frames": start, "parts": [], "open": None}
+
+
+def _scan_spans(readers, path, spans):
+    """Each clean part [a, b) (samples) is read by the earliest reader that starts inside it (a new one at its start
+    when there is none); readers left inside a part an earlier one now covers are dropped."""
+    kept = []
+    for a, b in spans:
+        f0 = -(-a // MUTED_HOP)   # the first whole 10 ms inside the part
+        inside = [r for r in readers if f0 <= r["start"] < b // MUTED_HOP]
+        r = min(inside, key=lambda r: r["start"]) if inside else _reader(f0)
+        _scan_wav(r, path, HEADER + b * FRAME_BYTES)
+        kept.append(r)
+    return kept
+
+
 def _scan_wav(m, path, edge):
     """Reads cleaned.wav's frames from m["frames"] on (up to the clean edge `edge` in bytes, or the end), a minute
     at a time, so memory stays flat on a long file."""
@@ -429,12 +456,26 @@ def _close_run(m, end):
     m["open"] = None
 
 
-def clean_edge(job, row_id):
-    """While row's "Clean and play" job runs: the bytes of its cleaned.wav that are final (header + clean
-    samples). None when it is not being cleaned (the whole file is final)."""
+def clean_spans(job, row_id):
+    """While row's "Clean and play" job runs: its clean parts as [(from, to), ...] samples; None when it is not
+    being cleaned (all of it is final)."""
     if job and job.get("row_id") == row_id and job["state"] == "running":
-        return HEADER + round(job.get("ready_s", 0) * SR) * FRAME_BYTES
+        return [(round(a * SR), round(b * SR)) for a, b in job.get("clean") or []]
     return None
+
+
+def clean_edge(job, row_id, pos):
+    """While row's "Clean and play" job runs: up to which byte of its cleaned.wav, from byte `pos`, is final
+    (the header always is; pos itself when it is not clean yet: the request waits there). None when it is not
+    being cleaned (the whole file is final)."""
+    spans = clean_spans(job, row_id)
+    if spans is None:
+        return None
+    sample = (pos - HEADER) // FRAME_BYTES
+    for a, b in spans:
+        if a <= max(0, sample) < b:
+            return HEADER + b * FRAME_BYTES
+    return HEADER if pos < HEADER else pos
 
 
 def open_stream(url, headers, rng):
