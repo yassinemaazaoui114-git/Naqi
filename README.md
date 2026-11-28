@@ -115,27 +115,58 @@ the models, ffmpeg and the downloader. Nothing else needs to be set up.
 
 ### Run from source
 
-Needs Node.js 24, Python 3.12 (`py -3.12`), and ffmpeg and Deno on the `PATH`.
+Takes about 20 minutes and a 4 GB download (mostly PyTorch and the two models). Open **Command Prompt** and run
+the steps one by one.
+
+**1. Install the tools** (skip any you already have). Close and reopen Command Prompt afterwards so they are found.
+
+```bat
+winget install -e --id Git.Git
+winget install -e --id OpenJS.NodeJS.24
+winget install -e --id Python.Python.3.12
+winget install -e --id Gyan.FFmpeg
+winget install -e --id DenoLand.Deno
+```
+
+**2. Get Naqi and its packages**
 
 ```bat
 git clone https://github.com/yassinemaazaoui114-git/Naqi.git
 cd Naqi
 npm install
-py -3.12 -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu126
-py -3.12 -m pip install numpy einops rotary-embedding-torch beartype "yt-dlp[default,curl-cffi]"
-npm start
+py -3.12 -m pip install -r requirements.txt
 ```
 
-The two model files are too large for GitHub. Download them into `%USERPROFILE%\Naqi-data\models`:
+**3. Get the two models** (too large for GitHub, 1.4 GB together). They go into `%USERPROFILE%\Naqi-data\models`
+under these exact names:
+
+```bat
+mkdir "%USERPROFILE%\Naqi-data\models"
+curl -L -o "%USERPROFILE%\Naqi-data\models\MelBandRoformer.ckpt" https://huggingface.co/KimberleyJSN/melbandroformer/resolve/main/MelBandRoformer.ckpt
+curl -L -o "%USERPROFILE%\Naqi-data\models\bandit_v2_multi.ckpt" https://zenodo.org/records/12701995/files/checkpoint-multi.ckpt
+```
 
 | File | Source | License |
 |---|---|---|
-| `MelBandRoformer.ckpt` | [KimberleyJSN/melbandroformer](https://huggingface.co/KimberleyJSN/melbandroformer) | see source |
-| `bandit_v2_multi.ckpt` | [Bandit v2 on Zenodo](https://zenodo.org/records/12701995) | CC BY-SA 4.0 |
+| `MelBandRoformer.ckpt` | [KimberleyJSN/melbandroformer](https://huggingface.co/KimberleyJSN/melbandroformer) | MIT |
+| `bandit_v2_multi.ckpt` | `checkpoint-multi.ckpt` from [Bandit v2 on Zenodo](https://zenodo.org/records/12701995) | CC BY-SA 4.0 |
+
+**4. Start Naqi**
+
+```bat
+npm start
+```
+
+The window opens; after a few seconds the engine light at the top shows your graphics card, and Naqi is ready. Next time, only `cd Naqi`
+and `npm start` are needed. To get the newest version later: `git pull`, then `npm install` and step 2's `pip` line.
 
 ### Build the installer
 
+After the steps above, it also needs PyInstaller and Inno Setup 6:
+
 ```bat
+py -3.12 -m pip install pyinstaller==6.22.3
+winget install -e --id JRSoftware.InnoSetup
 npm run installer
 ```
 
