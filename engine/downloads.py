@@ -25,8 +25,13 @@ SOUND_SHARE = 0.1       # the same for "Clean and play", which downloads only th
 # The picture of a link is streamed, not downloaded (SPEC R14d): video only (the cleaned sound replaces its sound),
 # up to 1080p ("Auto"), or the size picked in the player's settings menu (SPEC R39). "res" is the shorter side, so a
 # standing video (1080 x 1920) is 1080p too. A plain web address first: the window's <video> cannot play an HLS
-# playlist (m3u8), and YouTube now ranks one first on some videos ("Premium"); a link with only HLS still gets it
-STREAM_FORMAT = "bv[protocol^=http]/bv/b"
+# playlist (m3u8), and YouTube now ranks one first on some videos ("Premium"); a link with only HLS still gets it.
+# A codec a browser plays first (H.264, VP8 / VP9, AV1), then an MP4 / WebM file whose codec the site does not name:
+# Wikimedia's 360p MPEG-4 Part 2 file played as a black picture, archive.org's 720p is an AVI
+_PLAYS = "[vcodec~='^(avc|h264|vp0?[89]|av01)']"
+_PLAYS_EXT = "[ext~='^(mp4|webm)$']"
+STREAM_FORMAT = (f"bv[protocol^=http]{_PLAYS}/b[protocol^=http]{_PLAYS}/bv[protocol^=http]{_PLAYS_EXT}/"
+                 f"b[protocol^=http]{_PLAYS_EXT}/bv[protocol^=http]/bv/b")
 STREAM_AUTO = 1080
 STREAM_HEIGHTS = (1080, 720, 480, 360)
 
@@ -248,7 +253,9 @@ def download_sound(url, folder, hook):
     Returns (path, title). hook: yt-dlp progress hook."""
     import speech_only   # heavy (PyTorch); the engine has it loaded already
     log = ErrorLog()
-    opts = {"format": "bestaudio/best", "noplaylist": True, "playlist_items": "1", "quiet": True,
+    # With no sound-only file, the best file up to 480p: "best" alone took the biggest one (Wikimedia's 2.8 GB 4K
+    # source, archive.org's 317 MB AVI) for the same kind of sound track
+    opts = {"format": "bestaudio/best[height<=480]/best", "noplaylist": True, "playlist_items": "1", "quiet": True,
             "no_warnings": True, "outtmpl": os.path.join(folder, "original.%(ext)s"), "progress_hooks": [hook],
             "logger": log}
     with yt_dlp.YoutubeDL(opts) as ydl:

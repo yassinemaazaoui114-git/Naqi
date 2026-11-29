@@ -14,8 +14,9 @@ export function applyLogin(settings) {
   app.setLoginItemSettings({ openAtLogin: settings.login === 'on', args: ['--hidden'] })
 }
 
-// settings(): the current settings; save(patch): keeps a change (tray_told: the first hide's balloon was shown)
-export function setupTray(win, icon, settings, save) {
+// settings(): the current settings; save(patch): keeps a change (tray_told: the first hide's balloon was shown);
+// openWeb(): opens the Naqi website in the browser (T12.4)
+export function setupTray(win, icon, settings, save, openWeb) {
   const tray = new Tray(icon)
   const show = () => {
     if (win.isDestroyed()) return
@@ -26,6 +27,7 @@ export function setupTray(win, icon, settings, save) {
   tray.setToolTip('Naqi')
   const menu = Menu.buildFromTemplate([
     { label: 'Open Naqi', click: show },
+    { label: 'Open Naqi in the browser', click: () => openWeb?.() },
     { type: 'separator' },
     { label: 'Quit Naqi', click: () => app.quit() }
   ])

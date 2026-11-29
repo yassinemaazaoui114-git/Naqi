@@ -173,6 +173,16 @@ chip.addEventListener('pointerenter', () => { if (!share.dataset.drag) share.dat
 chip.addEventListener('pointerleave', () => { if (share.dataset.drag === 'near') delete share.dataset.drag })
 chip.addEventListener('dragstart', () => { share.dataset.drag = 'on' })
 chip.addEventListener('dragend', () => { delete share.dataset.drag })
+// The Naqi website (T12.4): Naqi serves it on 127.0.0.1 and the browser opens it with a one-time key
+$('#web-open').addEventListener('click', async () => {
+  try {
+    await window.naqi.openWeb()
+    $('#web-note').textContent = 'Opened in your browser.'
+  } catch {
+    $('#web-note').textContent = 'The browser could not be opened.'
+  }
+})
+
 $('#share-copy').addEventListener('click', async () => {
   const label = $('#share-copy span')
   try {

@@ -6,6 +6,7 @@ import { details, remember } from './details'
 import { Engine } from './engine'
 import { devLinks, linkIn, parseLink, registerLinks } from './links'
 import { applyLogin, setupTray, startHidden } from './tray'
+import { Web } from './web'
 
 // Installed (T7.1): the engine is packed into resources\engine\NaqiEngine.exe; in dev it is engine\server.py
 // Each start gets the Settings page's device and keep rule (T11.2)
@@ -16,6 +17,9 @@ const engineEnv = () => {
 const engine = app.isPackaged
   ? new Engine(join(process.resourcesPath, 'engine'), join(process.resourcesPath, 'engine', 'NaqiEngine.exe'), engineEnv)
   : new Engine(join(app.getAppPath(), 'engine'), null, engineEnv)
+// The Naqi website (T12.4): served by Naqi on 127.0.0.1 once it is first opened; the page is built into out/web
+const web = new Web(engine, join(__dirname, '../web'))
+const openWeb = async () => shell.openExternal(await web.address())
 
 // The demo recorder (NAQI_SELFTEST=demo) needs every frame painted, even while the window is covered
 if (process.env.NAQI_SELFTEST === 'demo') {
@@ -240,12 +244,13 @@ app.whenReady().then(async () => {
   ipcMain.handle('clipboard-write', (_event, text) => clipboard.writeText(String(text)))   // Settings' Copy (T11.5)
   ipcMain.handle('clipboard-offer', () => (!process.env.NAQI_SELFTEST || process.env.NAQI_SELFTEST === 'clip' ? clipboard.readText() : ''))
   ipcMain.handle('show-in-folder', (_event, path) => showInFolder(path))
+  ipcMain.handle('web-open', () => openWeb())
   ipcMain.handle('error-details', (_event, what) => details(engine, info, what || {}))
   engine.on('status', (s) => console.log('[naqi] engine:', s.status, s.gpu?.name || '', s.message || ''))
   engine.on('status', (s) => { if (s.status === 'ready') remember(engine) })   // its versions, for Copy details
   engine.start()
   const win = createWindow()
-  const tray = setupTray(win, icon, loadSettings, saveSettings)
+  const tray = setupTray(win, icon, loadSettings, saveSettings, openWeb)
   // Share to Naqi (T11.5): a naqi:// link Windows started Naqi with, or passed on to the Naqi already running
   const sendLink = (raw) => {
     const link = parseLink(raw)
@@ -273,12 +278,13 @@ app.whenReady().then(async () => {
     side: () => import('./sidetest'), settings: () => import('./settingstest'), tray: () => import('./traytest'),
     share: () => import('./sharetest'), frame: () => import('./frametest'), upright: () => import('./uprighttest'),
     resume: () => import('./resumetest'), preview: () => import('./previewtest'), queue: () => import('./queuetest'),
-    slips: () => import('./slipstest'), original: () => import('./originaltest'), jump: () => import('./jumptest') }
+    slips: () => import('./slipstest'), original: () => import('./originaltest'), jump: () => import('./jumptest'),
+    web: () => import('./webtest') }
   // Self-tests run silent (Yassine, 2026-11-27): the window's sound is muted, the player itself is unchanged
   if (process.env.NAQI_SELFTEST) win.webContents.setAudioMuted(true)
   if (tests[process.env.NAQI_SELFTEST]) {
     const which = tests[process.env.NAQI_SELFTEST]()
-    const test = async () => (await which).run(win, engine, tray)
+    const test = async () => (await which).run(win, engine, tray, web)
     if (win.webContents.isLoading()) win.webContents.once('did-finish-load', test)
     else test()
   } else if (process.env.NAQI_SELFTEST) (await import('./selftest')).run(win, engine)

@@ -201,5 +201,5 @@ export async function run(win, engine, tray) {
   nativeTheme.themeSource = theme
   if ((await clipboard.readText()) !== clip) await clipboard.writeText(clip)
   note(fails ? `${fails} FAILED` : 'ALL PASS')
-  tray.menu.items[2].click()
+  tray.menu.items.find((i) => i.label === 'Quit Naqi').click()
 }

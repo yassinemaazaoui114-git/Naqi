@@ -7,10 +7,11 @@
   "main": "out/main/index.js",
   "scripts": {
     "postinstall": "node node_modules/electron/install.js",
-    "start": "electron-vite dev",
-    "build": "electron-vite build",
+    "start": "vite build -c web/vite.config.mjs && electron-vite dev",
+    "build": "electron-vite build && vite build -c web/vite.config.mjs",
     "preview": "electron-vite preview",
-    "installer": "node build/make-installer.mjs"
+    "installer": "node build/make-installer.mjs",
+    "web": "vite build -c web/vite.config.mjs"
   },
   "devDependencies": {
     "electron": "45.4.1",

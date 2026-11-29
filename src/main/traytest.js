@@ -154,5 +154,5 @@ export async function run(win, engine, tray) {
   note(fails ? `${fails} FAILED` : 'ALL PASS')
   note(`quitting from the tray menu; engine pid ${engine.child?.pid} must be gone after`)
   writeFileSync(join(outDir, 'log.txt'), log.join('\n') + '\n')
-  tray.menu.items[2].click()
+  tray.menu.items.find((i) => i.label === 'Quit Naqi').click()
 }
