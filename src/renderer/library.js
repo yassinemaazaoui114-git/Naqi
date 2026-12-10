@@ -6,6 +6,7 @@
 // T10.6: a search box (name) and filters (when, rating, link or own file) above the list hide the rows that do not match.
 // T13.4: Continue watching above the list: items stopped before the end, the last one watched first.
 // T13.8: Add to Up next in a row's actions puts it in Up next (queue.js).
+// Select (2026-12-01): tick several rows, Remove N asks in a small popup, then they go with one Undo.
 import { icon } from './design/icons.js'
 import { detailsButton } from './details.js'
 import { onRated, rate, rateEl, showRating } from './rating.js'
@@ -23,7 +24,9 @@ const lib = {
   live: null,          // { row_id, frac } of the "Clean and play" job running now
   drawn: false,        // after the first draw, new rows slide in
   q: '',               // T10.6: the search text (name)
-  f: { when: '', rating: '', from: '' }   // T10.6: the filters ('' = any)
+  f: { when: '', rating: '', from: '' },  // T10.6: the filters ('' = any)
+  selecting: false,    // Select: a click ticks a row instead of picking it
+  ticked: new Set()    // ids ticked to be removed together
 }
 
 // ---------- Search and filters (T10.6) ----------
@@ -137,6 +140,7 @@ function rowEl(it) {
   li.dataset.id = it.id
   li.innerHTML = `
     <button class="lib-row">
+      <span class="lib-tick" aria-hidden="true"></span>
       <span class="lib-thumb"></span>
       <span class="lib-text"><span class="lib-title" dir="auto"></span><span class="lib-meta"></span></span>
       <span class="btn btn-play" role="button" aria-label="Play" data-act="play">${icon('play')}</span>
@@ -149,13 +153,14 @@ function rowEl(it) {
   const rating = rateEl((value) => rateItem(it.id, value))
   $('.lib-actions > div', li).prepend(rating)
   $('.lib-row', li).addEventListener('click', (e) => {
+    if (lib.selecting) return tick(it.id)
     if (e.target.closest('[data-act="play"]')) return play(it.id)
     pick(it.id)
   })
-  $('.lib-row', li).addEventListener('dblclick', (e) => { if (!e.target.closest('[data-act="play"]')) play(it.id) })
+  $('.lib-row', li).addEventListener('dblclick', (e) => { if (!lib.selecting && !e.target.closest('[data-act="play"]')) play(it.id) })
   $('[data-act="next"]', li).addEventListener('click', () => window.dispatchEvent(new CustomEvent('naqi-queue', { detail: { id: it.id } })))
   $('[data-act="show"]', li).addEventListener('click', () => window.naqi.showInFolder(itemOf(it.id)?.show))
-  $('[data-act="remove"]', li).addEventListener('click', () => remove(it.id))
+  $('[data-act="remove"]', li).addEventListener('click', () => remove([it.id]))
   return li
 }
 
@@ -186,6 +191,10 @@ function fill(li, it) {
   $('[data-act="show"]', li).hidden = !it.show
   $('[data-act="remove"]', li).hidden = it.state === 'cleaning'   // cancel it first (Home)
   $('[data-act="remove"]', li).title = 'Take it out of the library. Saved files stay where they are.'
+  // Select: a row being cleaned cannot be ticked (cancel it first, on Home)
+  row.dataset.tickable = it.state !== 'cleaning'
+  if (lib.selecting) row.setAttribute('aria-pressed', lib.ticked.has(it.id))
+  else row.removeAttribute('aria-pressed')
 }
 
 const itemOf = (id) => lib.items.find((it) => it.id === id)
@@ -218,6 +227,11 @@ function draw() {
   }
   lib.drawn = true
   if (lib.picked && !shown.some((it) => it.id === lib.picked)) lib.picked = null
+  // Only rows in sight stay ticked, so Remove never takes a row hidden by the search or a filter
+  for (const id of lib.ticked) if (!shown.some((it) => it.id === id && it.state !== 'cleaning')) lib.ticked.delete(id)
+  $('#lib-select').hidden = !all.length
+  if (!all.length && lib.selecting) setSelecting(false)
+  drawPickBar()
   const narrowed = filtering()
   $('#lib-count').textContent = narrowed ? `${shown.length} of ${all.length}` : all.length
   $('#lib-count').hidden = !all.length
@@ -246,9 +260,21 @@ function contRow(it) {
   const li = document.createElement('li')
   li.dataset.id = it.id
   li.innerHTML = `<button class="lib-row cont-row"><span class="cont-shot"><span class="cont-play">${icon('play')}</span></span>
-    <span class="lib-text"><span class="lib-title" dir="auto"></span><span class="lib-meta"></span></span></button>`
+    <span class="lib-text"><span class="lib-title" dir="auto"></span><span class="lib-meta"></span></span></button>
+    <button class="btn btn-icon btn-sm cont-x" aria-label="Take it out of Continue watching" data-tip="Take out">${icon('close', 'icon-sm')}</button>`
   $('button', li).addEventListener('click', () => play(it.id))
+  $('.cont-x', li).addEventListener('click', () => forget(li, it.id))
   return li
+}
+// x: the item opens from the start again, so it leaves the group (the engine forgets the moment)
+function forget(li, id) {
+  if (li.classList.contains('is-leaving')) return
+  li.classList.add('is-leaving')
+  const it = itemOf(id)
+  window.naqi.setPosition(id, 0, it?.length || 0, '').catch(() => {})
+  const go = () => { if (it) Object.assign(it, { at: 0, shot: '' }); li.remove(); drawCont() }
+  li.addEventListener('animationend', go, { once: true })
+  setTimeout(() => { if (li.isConnected) go() }, 400)   // also when no frame is drawn
 }
 function drawCont() {
   const items = lib.items
@@ -332,6 +358,11 @@ list.addEventListener('keydown', (e) => {
   const rows = $$('li[data-id]:not(.is-leaving):not([hidden]) .lib-row', list)
   const i = rows.indexOf(document.activeElement)
   const id = i >= 0 ? Number(rows[i].closest('li').dataset.id) : null
+  if (lib.selecting && (e.key === 'Escape' || e.key === 'Delete')) {
+    e.preventDefault()
+    if (e.key === 'Escape') { setSelecting(false); return selectToggle.focus() }
+    return askRemove()
+  }
   if (e.key === 'ArrowUp' && i === 0 && !$('#lib-find').hidden) {
     e.preventDefault()
     search.focus()   // Up from the first row goes back to the search box
@@ -345,7 +376,7 @@ list.addEventListener('keydown', (e) => {
     e.preventDefault()
     pick(id)
   } else if (e.key === 'Delete' && lib.picked && itemOf(lib.picked)?.state !== 'cleaning') {
-    remove(lib.picked)
+    remove([lib.picked])
   }
 })
 
@@ -367,28 +398,116 @@ onRated(({ id, rating }) => {
   if (it && it.rating !== rating) { it.rating = rating; draw() }
 })
 
-// Remove: the row folds away now; the engine deletes it after the Undo time
-function remove(id) {
-  const it = itemOf(id)
-  const li = $(`li[data-id="${id}"]`, list)
-  if (!it || !li || lib.leaving.has(id)) return
-  if (lib.picked === id) lib.picked = null
-  li.classList.add('is-leaving')
-  li.addEventListener('animationend', () => { li.remove(); placeLight() }, { once: true })
-  const finish = async () => {
-    lib.leaving.delete(id)
-    window.dispatchEvent(new CustomEvent('naqi-removed', { detail: { id } }))
-    try { await window.naqi.removeFromLibrary(id) } catch (e) { undoToast(null, 'Could not remove it', cleanError(e), 'Library, Remove') }
+// Remove: the rows fold away now (a short cascade when there are several); the engine deletes them after the Undo
+// time, one after the other. One Undo brings them all back.
+function remove(ids) {
+  const its = ids.map(itemOf).filter((it) => it && !lib.leaving.has(it.id) && $(`li[data-id="${it.id}"]`, list))
+  if (!its.length) return
+  its.forEach((it, n) => {
+    const li = $(`li[data-id="${it.id}"]`, list)
+    if (lib.picked === it.id) lib.picked = null
+    li.style.animationDelay = `${Math.min(n, 8) * 30}ms`
+    li.classList.add('is-leaving')
+    li.addEventListener('animationend', () => { li.remove(); placeLight() }, { once: true })
+  })
+  const timer = setTimeout(async () => {
+    for (const it of its) {
+      lib.leaving.delete(it.id)
+      window.dispatchEvent(new CustomEvent('naqi-removed', { detail: { id: it.id } }))
+      try { await window.naqi.removeFromLibrary(it.id) } catch (e) {
+        undoToast(null, 'Could not remove it', `${it.title}: ${cleanError(e)}`, 'Library, Remove')
+      }
+    }
     load()
-  }
-  lib.leaving.set(id, setTimeout(finish, UNDO_MS))
+  }, UNDO_MS)
+  for (const it of its) lib.leaving.set(it.id, timer)
   draw()
+  const one = its.length === 1
   undoToast(() => {
-    clearTimeout(lib.leaving.get(id))
-    lib.leaving.delete(id)
+    clearTimeout(timer)
+    for (const it of its) lib.leaving.delete(it.id)
     draw()
-  }, `${it.title} removed`, it.show ? 'The saved file stays in its folder.' : 'Your own files are never touched.')
+  }, one ? `${its[0].title} removed` : `${its.length} files removed`,
+  one && !its[0].show ? 'Your own files are never touched.' : 'Saved files stay in their folders. Your own files are never touched.')
 }
+
+// ---------- Select: tick several rows, then remove them in one go ----------
+const selectToggle = $('#lib-select')
+const pickBar = $('#lib-pick-bar')
+const ask = $('#lib-ask')
+
+function setSelecting(on) {
+  lib.selecting = on
+  lib.ticked.clear()
+  if (on) lib.picked = null   // the picked row's actions close: ticking is the only thing a click does now
+  list.dataset.selecting = on
+  selectToggle.setAttribute('aria-pressed', on)
+  selectToggle.textContent = on ? 'Done' : 'Select'
+  pickBar.dataset.open = on
+  $$('button', pickBar).forEach((b) => { b.tabIndex = on ? 0 : -1 })
+  draw()
+}
+selectToggle.addEventListener('click', () => setSelecting(!lib.selecting))
+
+const tickable = () => lib.items.filter((it) => !lib.leaving.has(it.id) && it.state !== 'cleaning' && matches(it))
+
+function tick(id) {
+  if (itemOf(id)?.state === 'cleaning') return
+  if (lib.ticked.has(id)) lib.ticked.delete(id)
+  else lib.ticked.add(id)
+  draw()
+}
+
+function drawPickBar() {
+  const n = lib.ticked.size
+  const all = tickable()
+  $('#lib-pick-count').textContent = n ? `${n} selected` : 'None selected'
+  $('#lib-pick-remove').disabled = !n
+  $('#lib-pick-remove').lastChild.textContent = n ? `Remove ${n}` : 'Remove'
+  $('#lib-pick-all').textContent = all.length && n === all.length ? 'Select none' : 'Select all'
+}
+
+$('#lib-pick-all').addEventListener('click', () => {
+  const all = tickable()
+  if (all.length && lib.ticked.size === all.length) lib.ticked.clear()
+  else all.forEach((it) => lib.ticked.add(it.id))
+  draw()
+})
+$('#lib-pick-remove').addEventListener('click', () => askRemove())
+
+// The check before removing: names the count, says what stays; Cancel has the focus, so Enter alone never removes
+function askRemove() {
+  const n = lib.ticked.size
+  if (!n || ask.open) return
+  $('#lib-ask-title').textContent = n === 1 ? `Remove “${itemOf([...lib.ticked][0])?.title}”?` : `Remove ${n} files from the library?`
+  $('#lib-ask-text').textContent = 'Naqi’s cleaned copies are deleted. Files you saved and your own files stay where they are.'
+  $('#lib-ask-yes').textContent = n === 1 ? 'Remove' : `Remove ${n}`
+  ask.showModal()
+  $('#lib-ask-no').focus()
+}
+function closeAsk(yes) {
+  if (!ask.open) return
+  ask.classList.add('is-leaving')
+  // Closed once its short way out is over; by the clock, so it closes even when the window is not painting
+  setTimeout(() => { ask.classList.remove('is-leaving'); ask.close() }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 160)
+  if (!yes) return
+  const ids = [...lib.ticked]
+  setSelecting(false)
+  remove(ids)
+}
+$('#lib-ask-no').addEventListener('click', () => closeAsk(false))
+$('#lib-ask-yes').addEventListener('click', () => closeAsk(true))
+// A click on the dimmed page around it is Cancel
+ask.addEventListener('click', (e) => {
+  const r = ask.getBoundingClientRect()
+  if (e.target === ask && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) closeAsk(false)
+})
+// Escape is Cancel, and never reaches the player behind it
+ask.addEventListener('keydown', (e) => {
+  e.stopPropagation()
+  if (e.key === 'Escape') { e.preventDefault(); closeAsk(false) }
+})
+ask.addEventListener('cancel', (e) => { e.preventDefault(); closeAsk(false) })
 
 const cleanError = (e) => e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 

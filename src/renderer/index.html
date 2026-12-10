@@ -60,6 +60,8 @@
       <div class="side-head">
         <h2 class="section-label" id="lib-label">Library</h2>
         <span class="tag num" id="lib-count" hidden></span>
+        <!-- Select: tick several rows, then remove them in one go (after a check) -->
+        <button class="btn-link lib-select-toggle" id="lib-select" aria-pressed="false" hidden>Select</button>
       </div>
       <!-- T10.6: search by name, and filters (when, rating, link or own file) that narrow the list -->
       <div class="lib-find" id="lib-find" hidden>
@@ -105,6 +107,11 @@
       <ul class="lib" id="lib" aria-labelledby="lib-label">
         <li class="lib-light" aria-hidden="true"></li>
       </ul>
+      <div class="lib-pick-bar" id="lib-pick-bar" data-open="false"><div>
+        <button class="btn-link" id="lib-pick-all" tabindex="-1">Select all</button>
+        <span class="lib-pick-count" id="lib-pick-count" aria-live="polite">None selected</span>
+        <button class="btn btn-sm lib-pick-remove" id="lib-pick-remove" tabindex="-1" disabled><i data-icon="trash" class="icon-sm"></i>Remove</button>
+      </div></div>
       <div class="side-foot">
         <button class="btn btn-quiet side-report" id="open-report"><i data-icon="flag"></i>Report a slip</button>
         <button class="btn btn-icon side-gear" id="open-settings" aria-label="Settings" data-tip="Settings"><i data-icon="gear"></i></button>
@@ -645,6 +652,16 @@
         <button class="btn btn-icon btn-sm" id="corner-close" aria-label="Stop and close" data-tip="Stop"><i data-icon="close" class="icon-sm"></i></button>
       </div>
     </aside>
+
+    <!-- The check before several library rows are removed (library.js) -->
+    <dialog class="ask" id="lib-ask" aria-labelledby="lib-ask-title" aria-describedby="lib-ask-text">
+      <h2 class="card-title" id="lib-ask-title"></h2>
+      <p class="meta" id="lib-ask-text"></p>
+      <div class="ask-actions">
+        <button class="btn btn-ghost" id="lib-ask-no">Cancel</button>
+        <button class="btn btn-delete" id="lib-ask-yes"></button>
+      </div>
+    </dialog>
 
     <div class="toasts" id="toasts" aria-live="polite"></div>
     <script type="module" src="./main.js"></script>

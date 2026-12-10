@@ -482,6 +482,24 @@ button:disabled { cursor: default; }
 .msg[data-kind='done'] { background: var(--clean-soft); border-color: transparent; }
 .msg[data-kind='done'] > .icon, .msg[data-kind='done'] .msg-title { color: var(--clean); }
 
+/* ---------- Ask: a small check before something that cannot be taken back easily (a modal <dialog>) ---------- */
+.ask {
+  width: min(380px, calc(100vw - 32px)); padding: var(--s6); margin: auto;
+  color: var(--text); background: var(--glass-strong); backdrop-filter: var(--blur);
+  border: 1px solid var(--border); border-radius: var(--r-xl); box-shadow: var(--shadow-3), inset 0 1px 0 var(--edge-light);
+}
+.ask[open] { display: grid; gap: var(--s2); animation: ask-in var(--t-normal) var(--ease-out) both; }
+.ask::backdrop { background: rgb(6 10 22 / 0.38); backdrop-filter: blur(2px); animation: ask-fade var(--t-normal) ease both; }
+.ask.is-leaving { animation: ask-out var(--t-fast) ease-in both; }
+.ask.is-leaving::backdrop { animation: ask-fade var(--t-fast) ease reverse both; }
+.ask .card-title { overflow-wrap: anywhere; }
+.ask-actions { display: flex; justify-content: flex-end; gap: var(--s2); margin-top: var(--s4); }
+.btn-delete { color: var(--surface); background: var(--danger); box-shadow: var(--shadow-1); font-weight: 600; }
+.btn-delete:hover { filter: brightness(1.08); }
+@keyframes ask-in { from { opacity: 0; transform: translateY(8px) scale(0.97); } }
+@keyframes ask-out { to { opacity: 0; transform: scale(0.98); } }
+@keyframes ask-fade { from { opacity: 0; } }
+
 .toasts { position: fixed; z-index: 50; bottom: var(--s5); left: 50%; transform: translateX(-50%); display: grid; gap: var(--s2); width: min(440px, calc(100vw - 32px)); }
 .toast {
   box-shadow: var(--shadow-3); backdrop-filter: var(--blur);
@@ -612,6 +630,7 @@ li[data-open='true'] > .lib-actions > div > * { opacity: 1; transform: none; tra
   *, *::before, *::after { animation-iteration-count: 1 !important; }
   .drop[data-state='drag'] .drop-edge rect, .wave[data-busy='true'] i, .bar[data-busy='true'] .bar-fill::after,
   .timebar[data-cleaning='true'] .timebar-edge, .status[data-busy='true'] .status-dot::after { animation: none !important; }
+  .ask, .ask::backdrop { animation: none !important; }
   .timebar-span { transform: none; }
   .timebar-frame { transform: translateX(-50%); }
   .ring[data-state='waiting'] > svg { animation: none; }
