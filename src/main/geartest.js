@@ -123,10 +123,10 @@ export async function run(win, engine) {
     check('... focus is on its first item, the gear says it is open', g.focusIn &&
       (await page(`document.querySelector('#gear-toggle').getAttribute('aria-expanded')`)) === 'true')
     const acts = () => page(`(() => { const v = (id) => { const b = document.querySelector(id); return b.getClientRects().length ? (b.disabled ? 'off' : 'on') : 'none' }
-      return { save: v('#save-toggle'), report: v('#report-here'), saveValue: document.querySelector('#gear-save-value').textContent,
-        onBar: !!document.querySelector('#screen-bar #save-toggle, #screen-bar #report-here') } })()`)
+      return { save: v('#save-toggle'), report: v('#report-here'), tip: document.querySelector('#save-toggle').dataset.tip,
+        places: !!document.querySelector('#screen-bar #save-toggle') && !!document.querySelector('#gear-menu #report-here') } })()`)
     let a = await acts()
-    check('Save and Report here are in the menu, not on the bar; Save waits while cleaning', a.report === 'on' && a.save === 'off' && a.saveValue === 'when all is clean' && !a.onBar, JSON.stringify(a))
+    check('Report here is in the menu, Save on the bar; Save waits while cleaning', a.report === 'on' && a.save === 'off' && a.tip === 'Save is ready when all of it is clean' && a.places, JSON.stringify(a))
     const h0 = g.h
     await sleep(3600)
     check('... the bar stays while it is open', (await page(`document.querySelector('#screen').dataset.bar`)) === 'shown')
@@ -136,7 +136,9 @@ export async function run(win, engine) {
     }
     await clickIn('[data-go="speed"]', 500)
     g = await gear()
-    check('Speed: its list opens in the same card, taller', g.panel === 'speed' && g.h > h0 && g.fits, `${h0} -> ${g.h} px`)
+    // The card takes the list's own height (taller or shorter: a narrow screen adds three items to the settings list)
+    const listH = await page(`document.querySelector('.gear-panel[data-name="speed"]').scrollHeight + 2`)
+    check('Speed: its list opens in the same card, which takes its height', g.panel === 'speed' && Math.abs(g.h - Math.min(listH, g.h + 1)) <= 2 && g.fits, `${h0} -> ${g.h} px, list ${listH} px`)
     for (const t of ['light', 'dark']) {
       await page(`document.documentElement.dataset.theme = '${t}'`)
       await shot(`speeds-${t}.png`)
@@ -263,15 +265,15 @@ export async function run(win, engine) {
 
     // Sync at 2x and 0.5x, in fullscreen, once all of it is clean
     check('cleaning done', await until(async () => !(await stats()).live, 240000))
-    // Save and Report here from the menu, by mouse
+    // Save from the bar (with the menu open) and Report here from the menu, by mouse
     await clickButton('#gear-toggle')
     a = await acts()
-    check('all clean: Save in the menu is ready', a.save === 'on' && a.saveValue === 'MP3 or MP4', JSON.stringify(a))
-    await clickIn('#save-toggle', 600)
-    check('... a click opens the Save row and closes the menu', !(await gear()).open &&
+    check('all clean: Save on the bar is ready', a.save === 'on' && a.tip === 'Save', JSON.stringify(a))
+    await clickButton('#save-toggle', 600)
+    check('... a click opens the Save card and closes the menu', !(await gear()).open &&
       (await page(`document.querySelector('#save-panel').dataset.open`)) === 'true' && (await page('document.activeElement.id')) === 'save-go')
     await press('Escape', [], 400)
-    check('... Escape closes the Save row, focus on the gear', (await page(`document.querySelector('#save-panel').dataset.open`)) === 'false' && (await page('document.activeElement.id')) === 'gear-toggle')
+    check('... Escape closes the Save card, focus on its button', (await page(`document.querySelector('#save-panel').dataset.open`)) === 'false' && (await page('document.activeElement.id')) === 'save-toggle')
     await clickButton('#gear-toggle')
     const shown = await page(`document.querySelector('#gear-report-value').textContent`)
     const at1 = (await stats()).at

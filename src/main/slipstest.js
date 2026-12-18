@@ -77,8 +77,9 @@ export async function run(win, engine) {
     const end = Math.floor(at) + 1
     const stamp = (t) => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`
     const times = await page(`[document.querySelector('#qs-from').value, document.querySelector('#qs-to').value]`)
-    check('Quick slip opens under the player, paused, still the player', await panelOpen() && (await stats()).paused && (await shown()) === '#watch')
+    check('Quick slip opens under its button, paused, still the player', await panelOpen() && (await stats()).paused && (await shown()) === '#watch')
     check('the 6 s up to the playhead filled in', times[0] === stamp(end - 6) && times[1] === stamp(end), `${times.join(' to ')} at ${at.toFixed(2)} s`)
+    check('the moment is marked on the time bar', await page(`!document.querySelector('#timebar-slip').hidden && parseFloat(document.querySelector('#timebar-slip').style.width) > 5`))
     nativeTheme.themeSource = 'light'
     await sleep(600)
     await shot('01-quick-slip-light')
@@ -95,6 +96,7 @@ export async function run(win, engine) {
     const row = csvRows().at(-1)?.split(',')
     check('a slip_cases.csv row with the moment, the kind and the note', csvRows().length === before + 2 && row[0] === CLIP && row[1] === times[0] && row[2] === times[1] && row[3] === 'speech' && row[4] === 'a word cut', csvRows().at(-1))
     check('a copy of the sound in cases\\', caseFiles().length === 1, caseFiles().join(', '))
+    check('saved: the card says so with Close, the form steps aside, no mark on the time bar', await page(`document.querySelector('#slip-panel').dataset.state === 'done' && !document.querySelector('#qs-save').offsetWidth && !!document.querySelector('#qs-done').offsetWidth && document.querySelector('#timebar-slip').hidden`))
     check('the note is emptied, the times stay', (await page(`document.querySelector('#qs-note').value`)) === '' && (await page(`document.querySelector('#qs-from').value`)) === times[0])
     const dup = await saveAndWait()
     check('the same slip again is refused', /already saved/.test(dup) && csvRows().length === before + 2, dup)
@@ -149,8 +151,8 @@ export async function run(win, engine) {
     win.setSize(760, 560)
     await sleep(500)
     await click('#slip-toggle', 600)
-    const fits = await page(`(() => { const r = document.querySelector('#watch-verdict').getBoundingClientRect(); return r.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth })()`)
-    check('small window: the verdict and the row fit', fits)
+    const fits = await page(`(() => { const r = document.querySelector('#watch-verdict').getBoundingClientRect(); const c = document.querySelector('#slip-panel').getBoundingClientRect(); return r.right <= innerWidth && c.bottom <= innerHeight && c.left >= 0 && c.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth })()`)
+    check('small window: the verdict and the card fit', fits)
     await shot('03-small-window')
     win.setSize(w, h)
     if (maxed) win.maximize()

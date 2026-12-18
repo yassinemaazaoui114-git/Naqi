@@ -1,7 +1,7 @@
 // Rating and a quick slip in the player (ROADMAP T13.9): Bad / Good / Perfect next to the title, and "Quick slip"
-// opens a small row under the player with the 6 s up to the playhead, the problem and a note. It saves the same
+// drops a small card from its button with the 6 s up to the playhead, the problem and a note. It saves the same
 // slip_cases.csv row and sound copy as the report page (engine/cases.py), without leaving the player. Bad given here
-// opens this row (main.js skips the report page for it); "Report page" still opens the full page at the playhead.
+// opens this card (main.js skips the report page for it); "Report page" still opens the full page at the playhead.
 import { icon } from './design/icons.js'
 import { detailsButton } from './details.js'
 import * as player from './player.js'
@@ -61,7 +61,13 @@ window.addEventListener('naqi-player-closed', () => { q.id = null; setOpen(false
 function setOpen(open) {
   panel.dataset.open = open
   toggleBtn.setAttribute('aria-expanded', open)
-  panel.firstElementChild.inert = !open
+  panel.inert = !open
+  markSlip()
+}
+// The chosen moment in red on the time bar while the card is open
+function markSlip() {
+  const [a, b] = [seconds(from.value), seconds(to.value)]
+  player.markSlip(panel.dataset.open === 'true' && panel.dataset.state !== 'done' && b > a ? [a, b] : null)
 }
 
 // The slip was just heard: the sound pauses and the moment up to the playhead is filled in (old Naqi's set_moment)
@@ -72,7 +78,7 @@ function openSlip() {
   from.value = stamp(Math.max(0, end - REPORT_BACK_S))
   to.value = stamp(end)
   showLength()
-  if (panel.dataset.open !== 'true') setStatus('')
+  if (panel.dataset.open !== 'true' || panel.dataset.state === 'done') setStatus('')
   setOpen(true)
   $('#qs-kind [aria-checked="true"]').focus({ preventScroll: true })
 }
@@ -83,15 +89,18 @@ function closeSlip() {
 }
 
 toggleBtn.addEventListener('click', () => (panel.dataset.open === 'true' ? closeSlip() : openSlip()))
-$('#qs-close').addEventListener('click', closeSlip)
+for (const b of [$('#qs-close'), $('#qs-done')]) b.addEventListener('click', closeSlip)
+window.addEventListener('naqi-page', (e) => { if (e.detail.page !== 'player') setOpen(false) })
 $('#qs-more').addEventListener('click', () => {
   if (q.id === null) return
   setOpen(false)
   window.dispatchEvent(new CustomEvent('naqi-report-here', { detail: { id: q.id, at: player.playhead() } }))
 })
-// Escape closes the row first (before the player's Escape goes back to Home)
+// Escape closes the card first (before the player's Escape goes back to Home), also with the focus elsewhere; an open
+// menu or fullscreen takes its Escape before
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || panel.dataset.open !== 'true' || !panel.contains(document.activeElement)) return
+  if (e.key !== 'Escape' || panel.dataset.open !== 'true' || document.fullscreenElement) return
+  if (!panel.contains(document.activeElement) && document.querySelector(':is(#gear-menu, #save-panel)[data-open="true"], #keys-card:popover-open')) return
   e.preventDefault()
   closeSlip()
 }, true)
@@ -102,6 +111,7 @@ function showLength() {
   const ok = Number.isFinite(len) && len > 0
   el.textContent = ok ? `${len < 10 ? Math.round(len * 10) / 10 : Math.round(len)} s` : ''
   el.parentElement.dataset.on = ok
+  markSlip()
 }
 for (const box of [from, to]) box.addEventListener('input', showLength)
 for (const box of [from, to, note]) box.addEventListener('keydown', (e) => { if (e.key === 'Enter') save() })
@@ -109,6 +119,8 @@ for (const box of [from, to, note]) box.addEventListener('keydown', (e) => { if 
 function setStatus(text, state = '', where = '') {
   const el = $('#qs-status')
   el.dataset.kind = state
+  panel.dataset.state = state === 'done' ? 'done' : 'idle'
+  markSlip()
   el.innerHTML = text ? `${state ? icon(state === 'error' ? 'error' : 'done', 'icon-sm') : ''}<span></span>` : ''
   if (text) $('span', el).textContent = text
   if (text && where) el.append(detailsButton({ where, title: '', text }, { small: true }))
@@ -132,6 +144,7 @@ async function save() {
     if (q.id !== id) return
     setStatus(`Saved. ${plural(count)} saved so far. Thank you!`, 'done')
     note.value = ''
+    if (panel.dataset.open === 'true') $('#qs-done').focus({ preventScroll: true })
   } catch (e) {
     if (q.id === id) setStatus(cleanError(e), 'error', 'Player, quick slip')
   } finally {

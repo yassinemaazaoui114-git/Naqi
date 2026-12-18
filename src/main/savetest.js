@@ -33,7 +33,7 @@ export async function run(win, engine) {
     toggle: !$('#save-toggle').hidden, enabled: !$('#save-toggle').disabled, tip: $('#save-toggle').dataset.tip,
     open: $('#save-panel').dataset.open === 'true', fmt: !$('#save-fmt').hidden, size: !$('#save-size').hidden,
     kbps: !$('#save-kbps').hidden, go: $('#save-go').textContent, goOff: $('#save-go').disabled,
-    show: !$('#save-show').hidden, status: $('#save-status').textContent } })()`)
+    show: !$('#save-show').hidden, state: $('#save-panel').dataset.state, status: $('#save-status').textContent } })()`)
   const jobs = []
   const saves = []
   engine.on('event', (event, v) => {
@@ -52,7 +52,7 @@ export async function run(win, engine) {
   }
   const pick = (sel, value) => click(`${sel} [data-value="${value}"]`)
   // Presses Save with the choices given; resolves with the finished save event and its time
-  const save = async ({ fmt, size, kbps, cancelAt }) => {
+  const save = async ({ fmt, size, kbps, cancelAt, busyShot }) => {
     if ((await ui()).fmt) await pick('#save-fmt', fmt)
     if (size) await pick('#save-size', size)
     if (kbps) await pick('#save-kbps', kbps)
@@ -62,6 +62,14 @@ export async function run(win, engine) {
     if (cancelAt !== undefined) {
       check('button turned into Cancel', await until(async () => (await ui()).go === 'Cancel', 5000))
       await until(async () => (await q('#save-bar', "+el.style.getPropertyValue('--p')")) >= cancelAt, 60000)
+      const b = await page(`(() => { const r = document.querySelector('#save-bar').getBoundingClientRect(); return { h: r.height, w: r.width, seen: r.top > 0 && r.bottom <= innerHeight, text: document.querySelector('#save-pct').textContent, ring: document.querySelector('#save-toggle').dataset.state } })()`)
+      check('the progress bar is thick, wide and in the window, with its percent', b.h >= 8 && b.w > 220 && b.seen && /\d+%/.test(b.text) && b.ring === 'running', JSON.stringify(b))
+      if (busyShot) {
+        await shot(`${busyShot}-dark.png`)
+        nativeTheme.themeSource = 'light'
+        await shot(`${busyShot}-light.png`)
+        nativeTheme.themeSource = 'dark'
+      }
       await click('#save-go')
     }
     await until(async () => saves.length > n, 300000)
@@ -102,10 +110,12 @@ export async function run(win, engine) {
     let { s, sec } = await save({ fmt: 'mp3', kbps: '192 kbps' })
     check('A. 5 min MP3 saved', s.state === 'done' && existsSync(s.path) && dayFiles().includes('sync_test_5min.mp3'), `${sec.toFixed(1)} s, ${(statSync(s.path).size / 2 ** 20).toFixed(1)} MB`)
     u = await ui()
-    check('A. status names the file, Show in folder appears', u.status === 'Saved: sync_test_5min.mp3' && u.show, u.status)
+    check('A. the card names the file, Show in folder appears', u.state === 'done' && u.status === 'sync_test_5min.mp3' && u.show, u.status)
     await shot('2-saved-dark.png')
+    await click('#save-again')
+    check('A. Save another: the choices again, the folder still there', (await ui()).state === 'idle' && (await ui()).show)
     const before = dayFiles()
-    ;({ s, sec } = await save({ fmt: 'mp4', size: 'Original', cancelAt: 0.15 }))
+    ;({ s, sec } = await save({ fmt: 'mp4', size: '720p', cancelAt: 0.15, busyShot: '2b-saving' }))
     check('A. Cancel during the MP4', s.state === 'cancelled' && (await status()) === 'Not saved.', `${sec.toFixed(1)} s`)
     check('A. no half file left', JSON.stringify(dayFiles()) === JSON.stringify(before), dayFiles().join(', '))
     u = await ui()
@@ -163,7 +173,10 @@ export async function run(win, engine) {
     check('D. its picture shows (from the saved MP4)', await until(() => q('#screen', "el.dataset.picture === 'shown'"), 15000))
     check('D. it plays', await until(() => page(`window.naqiPlayerStats().firstPlaying !== null`), 10000))
     u = await ui()
-    check('D. Save off, says why', u.toggle && !u.enabled && /Saved already/.test(u.tip || ''), u.tip)
+    await click('#save-toggle')
+    await sleep(300)
+    u = await ui()
+    check('D. the card opens, its Save is off and says why', u.toggle && u.open && u.goOff && /Saved already/.test(u.status), u.status)
     check('D. Show in folder still there', u.show)
     check('D. saved MP4 still there', existsSync(linkMp4))
     await shot('4-from-saved-light.png')

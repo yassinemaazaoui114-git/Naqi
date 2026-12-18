@@ -260,6 +260,26 @@
           <span id="watch-rate"></span>
           <button class="btn btn-sm slip-toggle" id="slip-toggle" aria-expanded="false" aria-controls="slip-panel" data-tip="Report a slip at this moment"><i data-icon="flag" class="icon-sm"></i>Quick slip</button>
         </div>
+        <!-- A quick slip (T13.9), the 6 s up to the playhead; the same row and sound copy as the report page. A card under
+             its button (Yassine, 2026-12-17): a tall picture leaves no room under the player. -->
+        <div class="slip-panel" id="slip-panel" role="group" aria-label="Quick slip" data-open="false" data-state="idle">
+          <p class="slip-head">Quick slip<button class="btn btn-icon btn-sm" id="qs-close" aria-label="Close"><i data-icon="close" class="icon-sm"></i></button></p>
+          <div class="slip-form">
+            <div class="slip-when">
+              <div class="field field-time"><input id="qs-from" class="num" aria-label="Slip from" autocomplete="off" /></div>
+              <span class="moment-span" aria-hidden="true"><span class="moment-len num" id="qs-len"></span></span>
+              <div class="field field-time"><input id="qs-to" class="num" aria-label="Slip to" autocomplete="off" /></div>
+            </div>
+            <div class="slip-kinds" id="qs-kind" aria-label="What went wrong">
+              <button data-value="music">Music heard</button><button data-value="speech">Talking cut</button><button data-value="singing">Singing cut</button><button data-value="effects">Other sound cut</button>
+            </div>
+            <div class="field slip-note"><input id="qs-note" placeholder="Note (optional)" autocomplete="off" aria-label="Note" /></div>
+          </div>
+          <p class="report-status slip-status" id="qs-status" aria-live="polite"></p>
+          <button class="btn btn-primary" id="qs-save"><i data-icon="flag" class="icon-sm"></i><span id="qs-save-text">Save the slip</span></button>
+          <button class="btn btn-ghost" id="qs-done">Close</button>
+          <button class="btn btn-link btn-sm" id="qs-more">Open the full Report page</button>
+        </div>
       </div>
       <div class="player card">
         <div class="screen" id="screen" data-kind="video" data-picture="none">
@@ -288,6 +308,7 @@
             <div class="timebar" id="timebar" data-cleaning="false" role="slider" tabindex="0" aria-label="Time" aria-valuemin="0">
               <div class="timebar-lines" id="timebar-lines"><div class="timebar-track"></div><div class="timebar-clean"></div><div class="timebar-played"></div></div>
               <div class="timebar-span" id="timebar-span"></div>
+              <div class="timebar-slip" id="timebar-slip" hidden></div>
               <div class="timebar-edge"></div>
               <div class="timebar-thumb"></div>
               <div class="timebar-frame" id="timebar-frame" aria-hidden="true"><canvas></canvas></div>
@@ -310,7 +331,11 @@
                 <button role="radio" data-value="clean" aria-checked="true">Clean</button>
                 <button role="radio" data-value="original" aria-checked="false" data-tip="With its music">Original</button>
               </span>
-              <button class="btn btn-icon btn-sm" id="save-show" aria-label="Show the saved file in its folder" data-tip="Show in folder" hidden><i data-icon="folder" class="icon-sm"></i></button>
+              <!-- Save (Yassine, 2026-12-17): its card opens on the picture; a ring round the button shows the progress -->
+              <button class="btn btn-icon btn-sm save-toggle" id="save-toggle" data-state="idle" aria-label="Save" data-tip="Save" aria-expanded="false" aria-controls="save-panel" hidden>
+                <svg class="save-ring" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14"/><circle cx="16" cy="16" r="14" pathLength="100"/></svg>
+                <i data-icon="save" class="icon-sm"></i><i data-icon="check" class="icon-sm"></i>
+              </button>
               <button class="btn btn-icon btn-sm" id="keys-toggle" aria-label="Keys (?)" data-tip="Keys (?)" aria-expanded="false" aria-controls="keys-card"><i data-icon="keys" class="icon-sm"></i></button>
               <!-- T10.5: settings like YouTube's (Speed first; the next settings join its list) -->
               <button class="btn btn-icon btn-sm gear-toggle" id="gear-toggle" aria-label="Settings" data-tip="Settings" aria-expanded="false" aria-controls="gear-menu" aria-haspopup="menu"><i data-icon="gear" class="icon-sm"></i></button>
@@ -329,8 +354,7 @@
               <button class="gear-item" role="menuitem" data-go="quality" aria-haspopup="menu" id="gear-quality" hidden><i data-icon="quality" class="icon-sm"></i><span class="gear-name">Quality</span><span class="gear-value num" id="gear-quality-value">Auto</span><i data-icon="next" class="icon-sm gear-next"></i></button>
               <button class="gear-item" role="menuitemcheckbox" aria-checked="false" id="gear-steady"><i data-icon="steady" class="icon-sm"></i><span class="gear-name">Steady volume</span><span class="gear-switch" aria-hidden="true"></span></button>
               <button class="gear-item" role="menuitemcheckbox" aria-checked="true" id="gear-marks"><i data-icon="marks" class="icon-sm"></i><span class="gear-name">Muted marks</span><span class="gear-switch" aria-hidden="true"></span></button>
-              <!-- Save and Report here act on the item, so they sit under the settings after a line (not in the corner) -->
-              <button class="gear-item gear-act" role="menuitem" id="save-toggle" aria-expanded="false" aria-controls="save-panel" hidden><i data-icon="save" class="icon-sm"></i><span class="gear-name">Save…</span><span class="gear-value" id="gear-save-value">MP3 or MP4</span></button>
+              <!-- Report here acts on the item, so it sits under the settings after a line (not in the corner) -->
               <button class="gear-item gear-act" role="menuitem" id="report-here"><i data-icon="flag" class="icon-sm"></i><span class="gear-name">Report here</span><span class="gear-value num" id="gear-report-value">0:00</span></button>
               <!-- T10.7: the picture in Windows' floating window (not the corner, which stays inside Naqi) -->
               <button class="gear-item gear-act" role="menuitemcheckbox" aria-checked="false" id="gear-pip"><i data-icon="pip" class="icon-sm"></i><span class="gear-name">Picture-in-picture</span><span class="gear-switch" aria-hidden="true"></span></button>
@@ -376,6 +400,26 @@
               </div>
             </div>
           </div>
+          <!-- Save (old SPEC R14e): optional and last; made from the cleaned sound, nothing is cleaned again. Inside the
+               screen, so it is always in sight (a tall picture leaves no room under it) and works in fullscreen. -->
+          <div class="save-panel" id="save-panel" role="group" aria-label="Save" data-open="false" data-state="idle" inert>
+            <div class="save-view">
+              <div class="save-choices">
+                <div class="seg" id="save-fmt" aria-label="Save as"><button data-value="mp4">Video (MP4)</button><button data-value="mp3">Sound (MP3)</button></div>
+                <div class="seg" id="save-size" aria-label="Video size" title="Original keeps the picture as it is. A smaller size gives a smaller file."><button data-value="Original">Original</button><button data-value="1080p">1080p</button><button data-value="720p">720p</button><button data-value="480p">480p</button></div>
+                <div class="seg" id="save-kbps" aria-label="MP3 quality"><button data-value="128 kbps">128 kbps</button><button data-value="192 kbps">192 kbps</button><button data-value="320 kbps">320 kbps</button></div>
+              </div>
+              <div class="save-run"><p class="save-pct num" id="save-pct">0%</p><div class="bar" id="save-bar"><div class="bar-fill"></div></div></div>
+              <p class="save-ok"><i data-icon="done"></i>Saved</p>
+              <p class="save-status" id="save-status" aria-live="polite"></p>
+              <span id="save-details" hidden></span>
+            </div>
+            <div class="save-foot">
+              <button class="btn btn-primary save-go" id="save-go">Save</button>
+              <button class="btn btn-ghost" id="save-show" aria-label="Show the saved file in its folder" hidden><i data-icon="folder" class="icon-sm"></i><span>Show in folder</span></button>
+              <button class="btn btn-quiet" id="save-again" hidden>Save another</button>
+            </div>
+          </div>
         </div>
         <!-- The player's keys (T10.1): opened by the keys button or ?; a key pressed while it is open lights up here -->
         <div class="keys-card" id="keys-card" popover="manual" role="dialog" aria-label="Player keys">
@@ -396,46 +440,6 @@
           <div class="keys-row"><span>Back, or leave fullscreen</span><span class="keys-caps"><kbd data-k="esc">Esc</kbd></span></div>
           <div class="keys-row"><span>This list</span><span class="keys-caps"><kbd data-k="?">?</kbd></span></div>
           <p class="keys-foot">Jumps stay inside the lit part, the part already clean.</p>
-        </div>
-        <!-- Save (old SPEC R14e): optional and last; made from the cleaned sound, nothing is cleaned again -->
-        <div class="disclosure" id="save-panel" data-open="false">
-          <div>
-            <div class="save-panel">
-              <div class="seg" id="save-fmt" aria-label="Save as"><button data-value="mp3">MP3</button><button data-value="mp4">MP4</button></div>
-              <div class="seg" id="save-size" aria-label="Video size" title="Original keeps the picture as it is. A smaller size gives a smaller file."><button data-value="Original">Original</button><button data-value="1080p">1080p</button><button data-value="720p">720p</button><button data-value="480p">480p</button></div>
-              <div class="seg" id="save-kbps" aria-label="MP3 quality"><button data-value="128 kbps">128 kbps</button><button data-value="192 kbps">192 kbps</button><button data-value="320 kbps">320 kbps</button></div>
-              <span class="row-gap"></span>
-              <button class="btn btn-primary btn-sm save-go" id="save-go">Save</button>
-              <div class="save-state" aria-live="polite">
-                <div class="bar" id="save-bar" hidden><div class="bar-fill"></div></div>
-                <p class="meta save-status" id="save-status"></p>
-                <span id="save-details" hidden></span>
-              </div>
-            </div>
-          </div>
-        </div>
-        <!-- T13.9: a quick slip, the 6 s up to the playhead; the same row and sound copy as the report page -->
-        <div class="disclosure" id="slip-panel" data-open="false">
-          <div>
-            <div class="slip-panel" role="group" aria-label="Quick slip">
-              <div class="slip-when">
-                <div class="field field-time"><input id="qs-from" class="num" aria-label="Slip from" autocomplete="off" /></div>
-                <span class="moment-span" aria-hidden="true"><span class="moment-len num" id="qs-len"></span></span>
-                <div class="field field-time"><input id="qs-to" class="num" aria-label="Slip to" autocomplete="off" /></div>
-              </div>
-              <div class="seg" id="qs-kind" aria-label="What went wrong">
-                <button data-value="music">Music heard</button><button data-value="speech">Talking cut</button><button data-value="singing">Singing cut</button><button data-value="effects">Other sound cut</button>
-              </div>
-              <div class="field slip-note"><input id="qs-note" placeholder="Note (optional)" autocomplete="off" aria-label="Note" /></div>
-              <div class="slip-foot">
-                <p class="report-status slip-status" id="qs-status" aria-live="polite"></p>
-                <span class="row-gap"></span>
-                <button class="btn btn-link btn-sm" id="qs-more" data-tip="The full report page, at this moment">Report page</button>
-                <button class="btn btn-ghost btn-sm" id="qs-close">Close</button>
-                <button class="btn btn-primary btn-sm" id="qs-save"><i data-icon="flag" class="icon-sm"></i><span id="qs-save-text">Save the slip</span></button>
-              </div>
-            </div>
-          </div>
         </div>
       </div>
       <p class="watch-note" id="watch-note" hidden></p>

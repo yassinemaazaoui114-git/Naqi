@@ -49,6 +49,23 @@ export async function run(win, engine) {
       onBar: ['#keys-toggle', '#mini-toggle', '#theater-toggle', '#gear-toggle', '#full-toggle'].filter(shown).join(' ') }
   })()`)
   const upright = (m, want) => Math.abs(m.ratio - want) < 0.02 && (m.fillH > 0.97 || m.fillW > 0.97) && m.mid < 2
+  // Save opens on the picture, Quick slip drops from its button: every part is in the window, the picture keeps its shape
+  const rowsFit = async (where, want) => {
+    await until(() => page(`!document.querySelector('#save-toggle').disabled`), 90000)
+    for (const [name, btn, sel] of [['Save', '#save-toggle', '#save-panel'], ['Quick slip', '#slip-toggle', '#slip-panel']]) {
+      await page(`document.querySelector('${btn}').click()`)
+      await sleep(900)
+      const r = await page(`(() => {
+        const s = document.querySelector('#screen').getBoundingClientRect(); const p = document.querySelector('${sel}').getBoundingClientRect()
+        const parts = [...document.querySelectorAll('${sel} :is(button, input)')].map((b) => b.getBoundingClientRect()).filter((b) => b.width)
+        return { top: Math.round(p.top), bottom: Math.round(p.bottom), window: innerHeight, screen: Math.round(s.height), ratio: s.width / s.height,
+          open: document.querySelector('${sel}').dataset.open, place: '${name}' === 'Save' ? p.top >= s.top && p.bottom <= s.bottom && p.left >= s.left && p.right <= s.right : p.top >= document.querySelector('#slip-toggle').getBoundingClientRect().bottom, seen: parts.length > 2 && parts.every((b) => b.top >= 0 && b.bottom <= innerHeight && b.left >= 0 && b.right <= innerWidth) } })()`)
+      check(`${where}: the ${name} ${name === 'Save' ? 'card is all on the picture' : 'card is all in the window, under its button'}`, r.open === 'true' && r.place && r.seen && r.screen >= 100 && (!want || Math.abs(r.ratio - want) < 0.02), JSON.stringify(r))
+      await shot(`${where.replace(/\W+/g, '-')}-${name.replace(' ', '-')}.png`)
+      await page(`document.querySelector('${btn}').click()`)
+      await sleep(700)
+    }
+  }
   const syncOver = async (ms) => {
     const n = (await stats()).sync.length
     await sleep(ms)
@@ -117,6 +134,11 @@ export async function run(win, engine) {
     if (!(await watching())) await page(`document.querySelector('#corner-open').click()`)
     await sleep(600)
 
+    await rowsFit('upright', 720 / 1280)
+    // Quick slip pauses the sound (the slip was just heard): it plays on for the sync checks
+    if ((await stats()).paused) await page(`document.querySelector('#player-play').click()`)
+    await sleep(600)
+
     // Fullscreen: the whole display, the picture fills its height
     await press('f', 1200)
     const fs = await page(`(() => { const s = document.querySelector('#screen').getBoundingClientRect(); const v = document.querySelector('#picture'); return { el: document.fullscreenElement?.id, w: s.width, h: s.height, sw: screen.width, sh: screen.height, vh: v.getBoundingClientRect().height } })()`)
@@ -152,6 +174,7 @@ export async function run(win, engine) {
     check('small window: as tall as the player, at least the bar wide, the bar fits', small(m), JSON.stringify(m))
     await page(`document.querySelector('#screen').dispatchEvent(new MouseEvent('mousemove', { bubbles: true }))`)
     await shot('own-small.png')
+    await rowsFit('upright small window')
     await press('t', 800)
     m = await measure()
     check('small window, theater: the same', await page(`document.body.hasAttribute('data-theater')`) && small(m), JSON.stringify(m))

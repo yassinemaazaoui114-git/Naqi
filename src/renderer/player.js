@@ -183,7 +183,7 @@ function setCorner(on, instant = false) {
   drawCorner()
 }
 window.addEventListener('naqi-page', (e) => {
-  if (e.detail.page !== 'player') setKeys(false, { instant: true })
+  if (e.detail.page !== 'player') { setKeys(false, { instant: true }); setSaveOpen(false, { instant: true }) }
   setGear(false, { instant: true })   // it belongs to where it was opened (the screen or the corner)
   setCorner(e.detail.page !== 'player' && p.id !== null, e.detail.instant)
 })
@@ -1004,8 +1004,8 @@ function toggleFull() {
 }
 fullBtn.addEventListener('click', toggleFull)
 // Not on the bar or the settings menu; a click that only closed the menu does nothing more (like YouTube)
-const onPicture = (e) => !bar.contains(e.target) && !gearMenu.contains(e.target) && !e.target.closest('#pip-back, #next-card') &&
-  performance.now() - gearClosedAt > 400
+const onPicture = (e) => !bar.contains(e.target) && !gearMenu.contains(e.target) && !e.target.closest('#pip-back, #next-card, #save-panel') &&
+  performance.now() - Math.max(gearClosedAt, saveClosedAt) > 400
 screen.addEventListener('dblclick', (e) => { if (onPicture(e)) toggleFull() })
 // One click on the picture pauses or plays (like YouTube: a double click's two clicks cancel out)
 screen.addEventListener('click', (e) => { if (onPicture(e)) toggle() })
@@ -1036,7 +1036,7 @@ const keysOpen = () => keysCard.matches(':popover-open')
 function setKeys(open, { instant = false } = {}) {
   if (open === keysOpen()) return
   keysCard.toggleAttribute('data-instant', instant)
-  if (open) { setGear(false, { instant: true }); keysCard.showPopover() } else keysCard.hidePopover()
+  if (open) { setGear(false, { instant: true }); setSaveOpen(false, { instant: true }); keysCard.showPopover() } else keysCard.hidePopover()
   keysToggle.setAttribute('aria-expanded', open)
 }
 keysToggle.addEventListener('click', () => setKeys(!keysOpen()))
@@ -1127,6 +1127,7 @@ function setGear(open, { instant = false } = {}) {
   gearMenu.toggleAttribute('data-instant', instant)
   if (open) {
     setKeys(false, { instant: true })
+    setSaveOpen(false, { instant: true })
     ;(inCorner() ? corner : screen).append(gearMenu)
     gearMenu.dataset.panel = 'main'
     $('#gear-report-value').textContent = clock(audio.currentTime || 0)
@@ -1308,12 +1309,12 @@ document.addEventListener('keydown', (e) => {
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key
   wake(true)
   if (key === 'Escape') {
-    // Fullscreen ends first (the browser does it), then the keys card and the Save row close, then the player goes
+    // Fullscreen ends first (the browser does it), then the keys card and the Save card close, then the player goes
     // back to Home (at once: it came from a key)
     if (document.fullscreenElement) return toggleFull()
     if (performance.now() - leftFullAt < 500) return
     if (keysOpen()) { lightKey('esc'); return setKeys(false, { instant: true }) }
-    if (saveToggle.getAttribute('aria-expanded') === 'true') { setSaveOpen(false); $('#gear-toggle').focus() }
+    if (saveOpen()) { setSaveOpen(false, { instant: true }); saveToggle.focus({ preventScroll: true }) }
     else showPage(false, true)
     return
   }
@@ -1324,7 +1325,7 @@ document.addEventListener('keydown', (e) => {
     return setKeys(!keysOpen(), { instant: true })
   }
   // The volume slider and the Save choices use their own arrows
-  const ownArrows = isInput || (el && el.closest('.seg'))
+  const ownArrows = isInput || (el && el.closest('.seg, .slip-kinds'))
   if ((key === 'ArrowUp' || key === 'ArrowDown') && !ownArrows) {
     e.preventDefault()
     lightKey(key === 'ArrowUp' ? 'up' : 'down')
@@ -1458,13 +1459,24 @@ function showSpan(part) {
   span.style.width = `${w}px`
 }
 
+// The moment of a quick slip (quickslip.js) in red on the time bar: [from, to] in seconds, null = none
+export function markSlip(part) {
+  const el = $('#timebar-slip')
+  const len = length()
+  el.hidden = !part || !len
+  if (el.hidden) return
+  const [a, b] = part.map((t) => Math.min(1, t / len) * 100)
+  el.style.left = `${a}%`
+  el.style.width = `${b - a}%`
+}
+
 // ---------- Save (ROADMAP T4.3, old SPEC R14e) ----------
 // Optional and last: the item's cleaned sound becomes an MP3 or MP4 in the Save to day folder, nothing is cleaned
 // again; ready once all of it is clean. One Save at a time (any item); it goes on when the player is left.
 const saveToggle = $('#save-toggle')
 const saveGo = $('#save-go')
 const saveBar = $('#save-bar')
-const sv = { info: null, running: null }   // info: this item's save state from the engine; running: the Save now
+const sv = { info: null, running: null, done: false }   // info: this item's save state from the engine; running: the Save now; done: it just ended well
 const saveFmt = seg($('#save-fmt'), (v) => { window.naqi.setSettings({ save_format: v }); drawSave() })
 const saveSize = seg($('#save-size'), (v) => window.naqi.setSettings({ files_size: v }))
 const saveKbps = seg($('#save-kbps'), (v) => window.naqi.setSettings({ mp3_quality: v }))
@@ -1477,22 +1489,45 @@ function openSave(info, settings) {
   saveFmt.set(null, info.video ? settings.save_format || 'mp4' : 'mp3')
   saveSize.set(null, settings.files_size || 'Original')
   saveKbps.set(null, settings.mp3_quality || '192 kbps')
-  const mine = sv.running?.row_id === p.id && sv.running?.state === 'running'
-  setSaveOpen(mine)
-  setSaveStatus(mine ? sv.running.text : sv.running?.state === 'running' ? 'Another file is being saved…' : '')
-  drawSave()
+  sv.done = false
+  setSaveOpen(false, { instant: true })   // a Save still running for it shows as the ring on its button
+  setSaveStatus('')
 }
 
-function setSaveOpen(open) {
+// The card on the picture, opened by its button on the bar; a click outside, the button again or Escape closes it (a
+// Save goes on, the ring shows it). Opened again after a Save, it offers the choices again.
+const savePanel = $('#save-panel')
+let saveClosedAt = 0   // a click outside closed it: that click does nothing else
+const saveOpen = () => savePanel.dataset.open === 'true'
+function setSaveOpen(open, { instant = false } = {}) {
+  if (open === saveOpen()) return
+  const hadFocus = savePanel.contains(document.activeElement)
+  savePanel.toggleAttribute('data-instant', instant)
+  savePanel.dataset.open = open
+  savePanel.inert = !open
   saveToggle.setAttribute('aria-expanded', open)
-  $('#save-panel').dataset.open = open
+  if (!open && hadFocus && saveToggle.offsetWidth) saveToggle.focus({ preventScroll: true })
 }
 saveToggle.addEventListener('click', () => {
-  const open = saveToggle.getAttribute('aria-expanded') !== 'true'
+  const open = !saveOpen()
   setGear(false, { instant: true })
-  if (open && document.fullscreenElement) document.exitFullscreen().catch(() => {})   // the Save row is under the screen
+  setKeys(false, { instant: true })
+  if (open && sv.done) { sv.done = false; setSaveStatus('') }
   setSaveOpen(open)
-  if (open) saveGo.focus({ preventScroll: true })
+  drawSave()
+  if (open) (saveGo.disabled ? $('#save-show') : saveGo).focus({ preventScroll: true })
+})
+document.addEventListener('pointerdown', (e) => {
+  if (saveOpen() && !savePanel.contains(e.target) && !saveToggle.contains(e.target)) {
+    saveClosedAt = performance.now()
+    setSaveOpen(false)
+  }
+})
+$('#save-again').addEventListener('click', () => {
+  sv.done = false
+  setSaveStatus('')
+  drawSave()
+  saveGo.focus({ preventScroll: true })
 })
 
 function setSaveStatus(text, state = '') {
@@ -1512,23 +1547,35 @@ function drawSave() {
   const busy = sv.running?.state === 'running'
   const mine = busy && sv.running.row_id === p.id
   const ready = info.ready && !p.live
-  saveToggle.hidden = !info.can
-  saveToggle.disabled = !ready && !mine
-  saveToggle.dataset.tip = ready || mine ? 'Save it as an MP3 or MP4 file' : p.live ? 'Save is ready when all of it is clean' : info.why
-  $('#gear-save-value').textContent = mine ? 'saving…' : ready ? 'MP3 or MP4' : p.live ? 'when all is clean' : 'not now'
-  if (!ready && !mine) setSaveOpen(false)
   const saved = info.saved.at(-1)
-  $('#save-show').hidden = !saved
+  const state = mine ? 'running' : sv.done ? 'done' : 'idle'
+  const why = p.live ? 'Save is ready when all of it is clean' : info.why
+  savePanel.dataset.state = state
+  saveToggle.dataset.state = state
+  // Nothing to save and nothing saved: no button. A file saved before keeps it usable, its folder is in the card.
+  saveToggle.hidden = !info.can && !saved
+  saveToggle.disabled = !ready && !mine && !saved
+  const tip = mine ? 'Saving…' : ready || saved ? 'Save' : why
+  if (saveToggle.dataset.tip !== tip) saveToggle.dataset.tip = tip
+  if (saveToggle.disabled || saveToggle.hidden) setSaveOpen(false)
   const mp4 = saveFmt.value() === 'mp4'
   $('#save-size').hidden = !mp4
   $('#save-kbps').hidden = mp4
   saveGo.textContent = mine ? 'Cancel' : 'Save'
   saveGo.classList.toggle('is-cancel', mine)
   saveGo.disabled = !mine && (busy || !ready)
-  for (const s of [saveFmt, saveSize, saveKbps]) s.disable(busy)
-  saveBar.hidden = !mine
+  saveGo.hidden = state === 'done'
+  $('#save-show').hidden = !saved || mine
+  $('#save-again').hidden = state !== 'done'
+  for (const s of [saveFmt, saveSize, saveKbps]) s.disable(busy || !ready)
   saveBar.dataset.busy = mine
-  if (mine) saveBar.style.setProperty('--p', sv.running.frac)
+  if (mine) {
+    for (const el of [saveBar, saveToggle]) el.style.setProperty('--p', sv.running.frac)
+    $('#save-pct').textContent = `${Math.round(sv.running.frac * 100)}%`
+    setSaveStatus(sv.running.text.replace(/\s*\d+%$/, ''))   // the percent is the big number
+  } else if (state === 'idle' && $('#save-status').dataset.state !== 'error' && (busy || !ready)) {
+    setSaveStatus(busy ? 'Another file is being saved…' : why, 'wait')
+  } else if ($('#save-status').dataset.state === 'wait') setSaveStatus('')
 }
 
 saveGo.addEventListener('click', async () => {
@@ -1541,8 +1588,9 @@ saveGo.addEventListener('click', async () => {
   const fmt = saveFmt.value()
   try {
     const started = await window.naqi.startSave(id, { fmt, size: saveSize.value(), kbps: parseInt(saveKbps.value(), 10) })
-    if (!sv.running || sv.running.id <= started.id) sv.running = started
-    if (p.id === id) { setSaveStatus(started.text); drawSave() }
+    if (sv.running && sv.running.id >= started.id) return   // its events came first (a short sound is saved at once)
+    sv.running = started
+    if (p.id === id) { sv.done = false; setSaveStatus(''); drawSave() }
   } catch (e) {
     if (p.id === id) setSaveStatus(cleanError(e), 'error')
   }
@@ -1558,23 +1606,28 @@ window.naqi.onSave((s) => {
   sv.running = s
   if (p.id === null) return
   if (s.row_id !== p.id) {   // another item's Save: this one can be saved again once it ends
-    setSaveStatus(s.state === 'running' ? 'Another file is being saved…' : '')
+    if (!sv.done) setSaveStatus('')
     return drawSave()
   }
+  sv.done = false
   if (s.state === 'done' && s.path) {
     sv.info.saved = [...sv.info.saved, s.path]
     window.dispatchEvent(new CustomEvent('naqi-saved', { detail: { id: s.row_id, path: s.path } }))
-    setSaveStatus(`Saved: ${baseName(s.path)}`, 'done')
+    sv.done = true
+    setSaveStatus(baseName(s.path))
   } else {
     setSaveStatus(s.text, s.state === 'error' ? 'error' : '')
+    if (s.state === 'error') setSaveOpen(true)   // a failed Save is said, also when the card was closed
   }
+  const hadFocus = document.activeElement === saveGo
   drawSave()
+  if (sv.done && hadFocus && saveOpen()) $('#save-show').focus({ preventScroll: true })
 })
 
 // ---------- The bar on the picture (ROADMAP T10.1b) ----------
 // Like YouTube: while the picture plays, the bar hides a moment after the mouse stops and comes back when the mouse
 // moves over the screen or a key is pressed. It stays while anything needs it: paused or ended, waiting at the clean
-// edge, a sound only (no picture to uncover), the time bar dragged, the mouse on the bar, the Save row or the keys card
+// edge, a sound only (no picture to uncover), the time bar dragged, the mouse on the bar, the Save card or the keys card
 // open. Keyboard focus on a control does not hold it (it stayed for good after a key in fullscreen); a key wakes it.
 const BAR_IDLE_MS = 3000
 const bar = $('#screen-bar')
@@ -1596,7 +1649,7 @@ screen.addEventListener('pointerdown', () => wake())
 screen.addEventListener('pointerleave', () => { if (!barNeeded()) wokeAt = -Infinity })   // the mouse left: hide now
 bar.addEventListener('focusin', () => wake())
 const barNeeded = () => screen.dataset.kind !== 'video' || audio.paused || audio.ended || p.waiting || p.dragging ||
-  bar.matches(':hover') || inPip() || keysOpen() || gearOpen() || saveToggle.getAttribute('aria-expanded') === 'true'
+  bar.matches(':hover') || inPip() || keysOpen() || gearOpen() || saveOpen()
 function drawBar() {
   const now = performance.now()
   if (barNeeded()) wokeAt = Math.max(wokeAt, now)   // the wait starts once nothing holds the bar any more

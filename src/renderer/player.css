@@ -89,6 +89,7 @@
   .controls > #gear-toggle::after { left: auto; right: 0; transform: translate(0, 4px) scale(0.97); transform-origin: bottom right; }
   .controls > #gear-toggle:is(:hover, :focus-visible)::after { transform: none; }
   .gear-menu { right: var(--s2); max-width: calc(100% - var(--s4)); }
+  .save-panel { right: var(--s2); }
 }
 
 /* The bar on the picture (ROADMAP T10.1b): time bar and controls over the bottom of the screen, on a soft shade.
@@ -203,44 +204,124 @@
 /* Its tip opens to the left, so it stays inside a small window */
 .sound-switch [data-tip]::after { left: auto; right: 0; transform: translate(0, 4px) scale(0.97); transform-origin: bottom right; }
 .sound-switch [data-tip]:is(:hover, :focus-visible)::after { transform: none; }
-@container screen (max-width: 400px) { .sound-switch button { padding: 0 7px; } }
+/* The Save tip too (it is long while Save waits) */
+.controls > .save-toggle::after { left: auto; right: 0; transform: translate(0, 4px) scale(0.97); transform-origin: bottom right; }
+.controls > .save-toggle:is(:hover, :focus-visible)::after { transform: none; }
+/* Narrow: the buttons keep their shape (they were squeezed) and sit closer; under 350 px the time gives its place */
+.controls > .btn-icon, .volume-group > .btn-icon { flex: none; }
+@container screen (max-width: 480px) { .controls { gap: 6px; } .controls .btn-icon.btn-sm { width: 28px; } }
+@container screen (max-width: 400px) { .sound-switch button { padding: 0 6px; } .controls { gap: 4px; } .times .meta { display: none; } }
+@container screen (max-width: 350px) {
+  .screen-bar { padding-left: var(--s2); padding-right: var(--s2); }
+  .controls { gap: 2px; } .controls .times { display: none; }
+  .controls .btn-icon.btn-sm { width: 26px; } .controls .btn-play { --btn-h: 38px; } .sound-switch button { padding: 0 5px; }
+  .controls:has(.sleep-chip:not([hidden])) .volume-group { display: none; }   /* the sleep pill takes the speaker's place */
+}
 @media (prefers-reduced-motion: reduce) {
   .sound-switch::before { transition-property: background-color, box-shadow; }
   .sound-switch[data-loading='true']::before { animation: none; opacity: 0.6; }
 }
 
-/* Save: a row that opens under the controls (the card grows, nothing jumps); its button turns into Cancel in place,
-   a hairline bar shows the real progress, and the result's name stays in the status line */
-.save-panel {
-  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3);
-  margin: 0 var(--s1) var(--s1); padding-top: var(--s3); border-top: 1px solid var(--border);
+/* Save (Yassine, 2026-12-17: option 2, a button on the bar): a dark glass card over the picture, like the settings menu,
+   rising from its button. It shows one moment at a time: the choices, the progress (a big percent and a thick bar), the
+   result; its height holds the choices and the progress alike, so Save turns into Cancel in the same place. Closed
+   while saving, the ring round the button goes on. */
+.controls .btn[hidden] { display: none; }
+.save-toggle .icon { position: absolute; transition: opacity var(--t-fast) ease, transform var(--t-normal) var(--ease-out); }
+.save-toggle:not([data-state='done']) .i-check, .save-toggle[data-state='done'] .i-save { opacity: 0; transform: scale(0.6); }
+.screen-bar .save-toggle[data-state='done'] { color: var(--clean); }
+.controls .save-toggle[aria-expanded='true'] { background: var(--press); color: var(--text); }
+.save-toggle[aria-expanded='true']::after { display: none; }   /* its tip would sit under the open card */
+.save-ring { position: absolute; inset: -2px; width: 32px; height: 32px; transform: rotate(-90deg); opacity: 0; transition: opacity var(--t-fast) ease; }
+.save-ring circle { fill: none; stroke-width: 2.5; stroke: rgb(255 255 255 / 0.25); }
+.save-ring circle + circle {
+  stroke: var(--clean); stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: calc(100 - 100 * var(--p, 0));
+  transition: stroke-dashoffset 500ms var(--ease-out);
 }
-.save-panel .seg[hidden], .save-panel .bar[hidden], .controls .btn[hidden] { display: none; }
-.save-go { min-width: 84px; }
-.save-state { flex-basis: 100%; display: flex; flex-direction: column; gap: 6px; min-height: 1lh; }
-.save-state .bar { height: 3px; }
-.save-status { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.save-toggle[data-state='running'] .save-ring { opacity: 1; }
+.save-panel {
+  position: absolute; z-index: 3; right: var(--s3); bottom: calc(var(--bar-h) + 2px);
+  width: 284px; max-width: calc(100% - var(--s4)); max-height: calc(100% - var(--bar-h) - var(--s2)); overflow-y: auto;
+  display: grid; gap: var(--s3); padding: 14px;
+  border: 1px solid rgb(255 255 255 / 0.1); border-radius: var(--r-lg);
+  background: rgb(14 18 28 / 0.9); backdrop-filter: blur(16px) saturate(1.2); box-shadow: 0 18px 44px -18px rgb(0 0 0 / 0.7);
+  color-scheme: dark; color: #fff;
+  --text: #fff; --muted: rgb(255 255 255 / 0.7); --sunken: rgb(255 255 255 / 0.08); --surface: rgb(255 255 255 / 0.16);
+  --border-strong: rgb(255 255 255 / 0.24); --hover: rgb(255 255 255 / 0.09); --press: rgb(255 255 255 / 0.15);
+  transform-origin: bottom right;
+  transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out), visibility 0ms;
+}
+.save-panel[data-open='false'] { opacity: 0; transform: translateY(6px) scale(0.97); visibility: hidden; pointer-events: none;
+  transition: opacity 120ms ease, transform 120ms ease, visibility 0ms 120ms; }
+.save-panel[data-instant] { transition-duration: 0ms !important; transition-delay: 0ms !important; }
+.save-view { display: grid; gap: 10px; align-content: center; min-width: 0; min-height: 82px; }
+.save-choices, .save-run { display: grid; gap: 10px; }
+.save-panel .seg { display: grid; }
+.save-panel .seg button { padding: 0 2px; font-variant-numeric: tabular-nums; }
+.save-panel:not([data-state='idle']) .save-choices, .save-panel:not([data-state='running']) .save-run,
+.save-panel:not([data-state='done']) .save-ok { display: none; }
+.save-panel:not([data-state='idle']) .save-view > * { animation: swap-in var(--t-normal) var(--ease-out) both; }
+.save-pct { margin: 0; font: 600 26px / 1 var(--font-display); }
+.save-run .bar { height: 10px; background: var(--border-strong); }   /* thick (Yassine, 2026-12-17; it was a 3 px line) */
+.save-ok { margin: 0; display: flex; align-items: center; gap: var(--s2); font-weight: 600; color: var(--clean); }
+.save-status { margin: 0; font-size: var(--text-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .save-status:empty { display: none; }
+.save-panel[data-state='idle'] .save-status { white-space: normal; }   /* why it waits, or what went wrong: all of it */
 .save-status[data-state='error'] { color: var(--danger); }
-.save-status[data-state='done'] { color: var(--clean); animation: swap-in var(--t-normal) var(--ease-out) both; }
-/* T13.9: the verdict at the title's right, like YouTube's thumbs under a video; Quick slip opens a row under the
-   player the same way Save does, so the picture stays where it was and only the card grows */
+.save-foot { display: flex; gap: var(--s2); }
+.save-foot .btn { flex: 1; padding: 0 var(--s2); }
+.save-foot .btn-ghost { background: rgb(255 255 255 / 0.1); box-shadow: none; }
+.save-foot .btn-ghost:hover:not(:disabled) { background: rgb(255 255 255 / 0.18); }
+/* A file saved before: its folder stays one click away next to Save, as an icon */
+.save-panel[data-state='idle'] #save-show:not(:only-child) { flex: none; width: 36px; padding: 0; }
+.save-panel[data-state='idle'] #save-show span { display: none; }
+/* T13.9: the verdict at the title's right, like YouTube's thumbs under a video; Quick slip drops a card from its button
+   (Yassine, 2026-12-17), over the empty side of a tall picture or the top right corner of a wide one */
+.watch-head { position: relative; z-index: 5; }
 .watch-titles { flex: 1; }
 .watch-verdict { flex: none; display: flex; align-items: center; gap: var(--s2); }
-.watch-verdict[hidden], .slip-panel .seg[hidden] { display: none; }
+.watch-verdict[hidden] { display: none; }
 .slip-toggle .icon { transition: transform var(--t-normal) var(--ease-out); transform-origin: 20% 90%; }
 .slip-toggle[aria-expanded='true'] { background: var(--danger-soft); color: var(--danger); border-color: transparent; }
 .slip-toggle[aria-expanded='true'] .icon { transform: rotate(-8deg); }
+/* Its tip opens to the left (the window's edge is near) and goes while the card is open */
+.slip-toggle::after { left: auto; right: 0; transform: translate(0, 4px) scale(0.97); transform-origin: bottom right; }
+.slip-toggle:is(:hover, :focus-visible)::after { transform: none; }
+.slip-toggle[aria-expanded='true']::after { display: none; }
 .slip-panel {
-  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3);
-  margin: 0 var(--s1) var(--s1); padding-top: var(--s3); border-top: 1px solid var(--border);
+  position: absolute; right: 0; top: calc(100% + var(--s2)); width: 292px; max-width: 100%;
+  max-height: calc(100vh - 136px); overflow-y: auto;   /* a very low window: it scrolls */
+  display: grid; gap: 10px; padding: 14px;
+  border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow-3);
+  transform-origin: top right;
+  transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out), visibility 0ms;
 }
-.slip-when { display: flex; align-items: center; }
-.slip-panel .field { height: 36px; border-radius: var(--r-md); }
-.slip-panel .field-time { width: 72px; }
-.slip-panel .moment-span { width: 44px; }
-.slip-note { flex: 1 1 160px; min-width: 140px; }
-.slip-foot { flex-basis: 100%; display: flex; align-items: center; gap: var(--s2); }
+.slip-panel[data-open='false'] { opacity: 0; transform: translateY(-6px) scale(0.97); visibility: hidden; pointer-events: none;
+  transition: opacity 120ms ease, transform 120ms ease, visibility 0ms 120ms; }
+.slip-head { margin: 0; display: flex; align-items: center; justify-content: space-between; font-weight: 600; }
+.slip-head .btn { margin: -4px -6px -4px 0; }
+.slip-form { display: grid; gap: 10px; }
+.slip-when { display: grid; grid-template-columns: 1fr 48px 1fr; align-items: center; }
+.slip-panel .field { height: 36px; min-width: 0; border-radius: var(--r-md); }
+.slip-panel .field input { width: 100%; min-width: 0; }
+.slip-panel .field-time { width: auto; }
+.slip-panel .moment-span { width: 48px; }
+.slip-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.slip-kinds button {
+  height: 34px; padding: 0 var(--s2); border: 1px solid var(--border-strong); border-radius: 9px; background: none;
+  font-size: var(--text-sm); font-weight: 500; white-space: nowrap;
+  transition: background-color var(--t-fast) ease, border-color var(--t-fast) ease, transform var(--t-press) var(--ease-out);
+}
+.slip-kinds button:hover { background: var(--hover); }
+.slip-kinds button:active { transform: scale(0.97); }
+.slip-kinds button[aria-checked='true'] { border-color: var(--clean); background: var(--clean-soft); }
+.slip-panel #qs-more { justify-self: center; --btn-h: 22px; }
+.slip-status:empty, .slip-panel[data-state='done'] :is(.slip-form, #qs-save, #qs-more), .slip-panel:not([data-state='done']) #qs-done { display: none; }
+/* The moment of the slip on the time bar, while its card is open */
+.timebar-slip {
+  position: absolute; top: 50%; height: 9px; margin-top: -4.5px; min-width: 6px; border-radius: 3px; pointer-events: none;
+  background: var(--danger); opacity: 0.85; animation: corner-fade var(--t-normal) ease both;
+}
 .slip-status { min-height: 0; min-width: 0; }
 @media (max-width: 900px) { .slip-toggle { font-size: 0; gap: 0; padding: 0 7px; } }
 .watch-note { margin: 0; font-size: var(--text-sm); color: var(--muted); }
@@ -341,11 +422,11 @@
   transform: translateY(var(--y)); transition: transform var(--t-normal) var(--ease-out);
 }
 .gear-dot[data-instant] { transition: none; }
-/* Save and Report here act on the item: a thin line sets them under the settings; the value says why Save waits.
-   Their tips stay off (the value says it), and the corner's menu has only the settings. */
+/* Report here acts on the item: a thin line sets it under the settings. Its tip stays off (the value says it), and the
+   corner's menu has only the settings. */
 .gear-act::after { display: none; }
-.gear-item:not(.gear-act) + .gear-act:not([hidden]), .gear-item:not(.gear-act) + .gear-act[hidden] + .gear-act { margin-top: 7px; }
-.gear-item:not(.gear-act) + .gear-act:not([hidden])::before, .gear-item:not(.gear-act) + .gear-act[hidden] + .gear-act::before {
+.gear-item:not(.gear-act) + .gear-act { margin-top: 7px; }
+.gear-item:not(.gear-act) + .gear-act::before {
   content: ''; position: absolute; left: var(--s2); right: var(--s2); top: -4px; height: 1px; background: rgb(255 255 255 / 0.1); }
 /* Steady volume: a small switch at the row's end; the knob slides, and squashes a little while pressed */
 .gear-switch {
@@ -421,8 +502,10 @@
   .watch { padding-left: var(--s4); padding-right: var(--s4); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .watch-note:not([hidden]), .save-status[data-state='done'] { animation: none; }
+  .watch-note:not([hidden]), .save-panel .save-view > * { animation: none !important; }
+  .save-panel, .save-toggle .icon { transform: none !important; }
   .slip-toggle .icon { transition: none; }
+  .slip-panel { transform: none !important; }
   .keys-card, .keys-card:not(:popover-open) { transform: none; }
   .corner.is-entering { animation-name: corner-fade; }
   .corner.is-leaving { animation-name: corner-fade-out; }
