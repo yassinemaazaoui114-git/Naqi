@@ -16,6 +16,7 @@ import './quickslip.js'
 import * as report from './report.js'
 import './settings.js'
 import { onRated, rate, rateEl, showRating } from './rating.js'
+import { scrollWithin } from './scroll.js'
 import { seg } from './seg.js'
 import { setupSide } from './side.js'
 
@@ -440,7 +441,7 @@ function showJob({ title, item, tag }) {
   progress(0, 'Starting…', true)
   $('#job-device').textContent = ''   // the engine light at the top already names the graphics card
   // On a short window the card starts below the button: bring it into view so the progress is seen
-  requestAnimationFrame(() => job.scrollIntoView({ block: 'nearest', behavior: reduceMotion.matches ? 'auto' : 'smooth' }))
+  requestAnimationFrame(() => scrollWithin(job, $('.home'), !reduceMotion.matches))
 }
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 

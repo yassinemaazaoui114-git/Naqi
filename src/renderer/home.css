@@ -93,6 +93,21 @@ body { --side-full: 280px; --rail-w: 60px; --side-w: var(--side-full); --peek-x:
 .upnext-list li[data-cleaning='true']::after { content: ''; position: absolute; left: var(--s2); right: var(--s2); bottom: 2px; height: 2px;
   border-radius: 2px; background: var(--clean); transform: scaleX(var(--p, 0)); transform-origin: left; transition: transform var(--t-slow) var(--ease-out); }
 .queue-add { justify-self: start; }
+/* Up next can hold 50: it scrolls in its own box, so the library below keeps its room; the library list is never
+   shorter than about three rows, and when the window is too short even for that the side bar itself scrolls
+   (2026-12-18: a long queue or a short window pushed the library out of the window) */
+.upnext-list { max-height: max(118px, 18vh); overflow: hidden auto; overscroll-behavior: contain; }
+.side { overflow: hidden auto; }
+aside.side .lib { min-height: 150px; }   /* wins over .side .lib's min-height: 0 below */
+@media (max-height: 640px) { .side .cont-list:not(.upnext-list) { max-height: 118px; overflow: hidden auto; overscroll-behavior: contain; } }
+/* Tips that would be cut by a scrolling box or the window's top: Take out opens to its left, the side bar's top
+   button's tip opens below it, the gear's to its left */
+:is(.cont-x, .upnext-x)::after { left: auto; right: calc(100% + 6px); bottom: auto; top: 50%; transform: translate(4px, -50%) scale(0.97); transform-origin: right center; }
+:is(.cont-x, .upnext-x):is(:hover, :focus-visible)::after { transform: translate(0, -50%); }
+.side-toggle::after { bottom: auto; top: calc(100% + 8px); left: auto; right: 0; transform: translate(0, -4px) scale(0.97); transform-origin: top right; }
+.side-toggle:is(:hover, :focus-visible)::after { transform: none; }
+.side-gear::after { left: auto; right: 0; transform: translate(0, 4px) scale(0.97); transform-origin: bottom right; }
+.side-gear:is(:hover, :focus-visible)::after { transform: none; }
 .queue-add[hidden] { display: none; }
 @media (hover: none) { .upnext-x { opacity: 1; } }
 .side .lib { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; align-content: start; scrollbar-gutter: stable; }

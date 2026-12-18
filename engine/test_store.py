@@ -132,6 +132,9 @@ for name, args, want in [("duplicate", (own, "1", "2.5", "music"), "already save
                          ("bad kind", (own, "1", "2", "noise"), "must be one of"),
                          ("bad time", (own, "x", "2", "music"), "Write the times"),
                          ("to before from", (own, "2", "1", "music"), "must be after"),
+                         ("a word as a time (nan)", (own, "nan", "5", "music"), "Write the times like"),
+                         ("seconds over 59 (1:75)", (own, "1:10", "1:75", "music"), "Write the times like"),
+                         ("a minus time", (own, "-5", "3", "music"), "Write the times like"),
                          ("past the end", (own, "1", "9", "speech"), "only 0:03"),
                          ("missing file", (os.path.join(TMP, "no.wav"), "1", "2", "music"), "File not found")]:
     try:

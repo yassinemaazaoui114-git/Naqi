@@ -10,6 +10,7 @@
 import { icon } from './design/icons.js'
 import { detailsButton } from './details.js'
 import { onRated, rate, rateEl, showRating } from './rating.js'
+import { scrollWithin } from './scroll.js'
 
 const $ = (sel, root = document) => root.querySelector(sel)
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)]
@@ -32,7 +33,10 @@ const lib = {
 // ---------- Search and filters (T10.6) ----------
 // Rows that do not match are only hidden (kept in the list), so typing never rebuilds or re-animates them.
 // Letters are compared without case and accents (é = e, Arabic short vowels ignored); every word must be in the name.
-const fold = (s) => (s || '').normalize('NFKD').replace(/[̀-ًͯ-ٰٟ]/g, '').toLowerCase()
+// Search folds away what people type either way: accents and Arabic short vowels, the stretch mark, ى / ي and ة / ه
+// (2026-12-18: "الي" did not find "إلى", "مدرسه" not "مدرسة")
+const fold = (s) => (s || '').normalize('NFKD').replace(/[\u0300-\u036f\u064b-\u065f\u0670\u0640]/g, '')
+  .replace(/\u0649/g, '\u064a').replace(/\u0629/g, '\u0647').toLowerCase()
 const DAY = 86400000
 const FILTER_TEXT = {
   when: { today: 'Today', week: 'Last 7 days', month: 'Last 30 days' },
@@ -559,7 +563,7 @@ export async function load() {
 export function select(id) {
   lib.picked = id
   mark()
-  $(`li[data-id="${id}"]`, list)?.scrollIntoView({ block: 'nearest' })
+  scrollWithin($(`li[data-id="${id}"]`, list), list)
 }
 
 window.naqi.onEngineStatus((s) => { if (s.status === 'ready') load() })

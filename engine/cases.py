@@ -9,6 +9,7 @@ import glob
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 
@@ -84,6 +85,24 @@ def read_cases():
         return [r for r in csv.DictReader(f) if r.get("source")]
 
 
+def slip_time(text):
+    """'83.5', '1:23.5' or '1:01:23' -> seconds; ValueError for anything else. Stricter than speech_only.parse_time,
+    which reads each piece with float(): "nan", "inf", "1e3", "-5" and "1:75" got through and saved a broken case
+    (2026-12-18)."""
+    pieces = str(text).strip().split(":")
+    if not 1 <= len(pieces) <= 3 or not all(re.fullmatch(r"\d+", p) for p in pieces[:-1]) \
+            or not re.fullmatch(r"\d+(\.\d+)?", pieces[-1]) or any(float(p) >= 60 for p in pieces[1:]):
+        raise ValueError(text)
+    return _add_up(pieces)
+
+
+def _add_up(pieces):
+    s = 0.0
+    for p in pieces:
+        s = s * 60 + float(p)
+    return s
+
+
 def save_case(source, start, end, expect, note="", kept=None):
     """Saves a slip as a permanent test case: one row in slip_cases.csv plus a copy of the sound (from `kept`, the
     history's copy, when given). Raises ValueError with a message for the user when something is wrong. Slow (copy
@@ -97,7 +116,7 @@ def save_case(source, start, end, expect, note="", kept=None):
             raise ValueError(f"File not found: {source}")
     start, end, note = start.strip(), end.strip(), " ".join(note.split())
     try:
-        a, b = speech_only.parse_time(start), speech_only.parse_time(end)
+        a, b = slip_time(start), slip_time(end)
     except ValueError:
         raise ValueError("Write the times like 1:23 (minutes:seconds) or 83.5 (seconds).")
     if a < 0 or b <= a:

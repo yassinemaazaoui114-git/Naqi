@@ -9,6 +9,7 @@ import { detailsButton } from './details.js'
 import * as pages from './pages.js'
 import * as player from './player.js'
 import { onRated, rate, rateEl, showRating } from './rating.js'
+import { scrollWithin } from './scroll.js'
 import { seg } from './seg.js'
 import * as strip from './strip.js'
 
@@ -56,7 +57,8 @@ function when(added) {
 // '1:23', '1:02:03' or '83.5' -> seconds (speech_only.parse_time), NaN when it is not a time
 export function seconds(text) {
   const t = text.trim()
-  if (!/^\d+(\.\d+)?$|^\d+(:\d{1,2}(\.\d+)?){1,2}$/.test(t)) return NaN
+  // m:ss or h:mm:ss with each part after the first under 60 (1:75 is not a time; the engine refuses it too)
+  if (!/^\d+(\.\d+)?$|^\d+(:[0-5]?\d){0,1}:[0-5]?\d(\.\d+)?$/.test(t)) return NaN
   return t.split(':').reduce((sum, part) => sum * 60 + Number(part), 0)
 }
 
@@ -161,8 +163,7 @@ function mark() {
   if (!picked) return
   light.style.transform = `translateY(${picked.offsetTop}px)`
   light.style.height = `${picked.offsetHeight}px`
-  const top = picked.offsetTop - list.scrollTop
-  if (top < 0 || top + picked.offsetHeight > list.clientHeight) picked.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  scrollWithin(picked, list, true)
 }
 
 // ---------- The source: a row, a pasted link or a picked file ----------

@@ -521,6 +521,9 @@
 @keyframes corner-fade { from { opacity: 0; } }
 @keyframes corner-fade-out { to { opacity: 0; } }
 
+/* The page under the corner: room at its end for the corner (and its margin), so nothing stays hidden behind it */
+body:has(#corner:not([hidden])) :is(.home, .report, .settings) { padding-bottom: calc(var(--corner-h, 200px) + var(--s5) * 2); }
+
 /* Up next (T13.8): when the video ends, a card at the picture's lower right; its line runs out in 5 s, then it plays.
    It rises a little into place; in the corner it covers the small picture. */
 .next-card {

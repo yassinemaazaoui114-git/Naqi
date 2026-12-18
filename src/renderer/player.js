@@ -164,6 +164,9 @@ $('#mini-toggle').addEventListener('click', () => showPage(false))
 const corner = $('#corner')
 const cornerPic = $('#corner-pic')
 const cornerPlay = $('#corner-play')
+// The pages under the corner get as much room at their end as it covers (player.css), so their last buttons can be
+// scrolled out from under it (2026-12-18: Clean, Save the slip and Copy stayed hidden behind it)
+new ResizeObserver(() => document.body.style.setProperty('--corner-h', `${corner.offsetHeight}px`)).observe(corner)
 function setCorner(on, instant = false) {
   if (on === inCorner()) return
   corner.getAnimations().forEach((a) => a.cancel())
@@ -791,6 +794,7 @@ window.naqiSteadyNodes = () => steady
 // The sound's level: the element's own volume, or once the chain is built its last gain. The Clean / Original switch
 // (T13.10) shares it between the cleaned sound and the original.
 let level = 1
+let lastLevel = 1   // the volume before it was turned down to 0: Unmute brings it back
 function setLevel(v) {
   level = v
   const clean = v * (1 - og.mix)
@@ -803,8 +807,9 @@ function showVolume() {
   volume.style.setProperty('--v', audio.muted ? 0 : volume.value)
   const muted = audio.muted || Number(volume.value) === 0
   $('#mute').innerHTML = icon(muted ? 'mute' : 'volume', 'icon-sm')
-  $('#mute').setAttribute('aria-label', audio.muted ? 'Unmute (M)' : 'Mute (M)')
-  $('#mute').dataset.tip = audio.muted ? 'Unmute (M)' : 'Mute (M)'
+  $('#mute').setAttribute('aria-label', muted ? 'Unmute (M)' : 'Mute (M)')
+  $('#mute').dataset.tip = muted ? 'Unmute (M)' : 'Mute (M)'
+  if (Number(volume.value) > 0) lastLevel = Number(volume.value)
 }
 volume.addEventListener('input', () => {
   setLevel(Number(volume.value))
@@ -812,7 +817,16 @@ volume.addEventListener('input', () => {
   showVolume()
 })
 volume.addEventListener('change', () => window.naqi.setSettings({ volume: volume.value }))
-function toggleMute() { audio.muted = !audio.muted; showVolume() }
+// At 0 the speaker shows muted, so Unmute must be heard: it brings back the volume from before (like YouTube; it
+// did nothing, 2026-12-18)
+function toggleMute() {
+  if (!audio.muted && Number(volume.value) === 0) {
+    volume.value = lastLevel
+    setLevel(lastLevel)
+    window.naqi.setSettings({ volume: volume.value })
+  } else audio.muted = !audio.muted
+  showVolume()
+}
 // Up / Down keys: 5% a press (like YouTube); turning it up unmutes; remembered once the presses stop
 const VOLUME_STEP = 0.05
 let volumeSaveTimer = 0
