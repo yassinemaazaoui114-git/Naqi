@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="./report.css" />
     <link rel="stylesheet" href="./settings.css" />
     <link rel="stylesheet" href="./launch.css" />
+    <link rel="stylesheet" href="./update.css" />
   </head>
   <body>
     <!-- Launch intro (launch.css / launch.js): the music falls away, the voices stay, then the logo flies home -->
@@ -665,6 +666,15 @@
         <button class="btn btn-ghost" id="lib-ask-no">Cancel</button>
         <button class="btn btn-delete" id="lib-ask-yes"></button>
       </div>
+    </dialog>
+
+    <!-- A new version of Naqi (update.js, T14.1): asks before anything is downloaded or installed -->
+    <dialog class="ask upd" id="upd" aria-labelledby="upd-title">
+      <div class="upd-head">
+        <img src="./assets/naqi.png" alt="" width="40" height="40" />
+        <div><h2 class="card-title" id="upd-title">A new Naqi is ready</h2><span class="upd-ver num" id="upd-ver"></span></div>
+      </div>
+      <div class="upd-body" id="upd-body"></div>
     </dialog>
 
     <div class="toasts" id="toasts" aria-live="polite"></div>

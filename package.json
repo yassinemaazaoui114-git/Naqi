@@ -11,6 +11,7 @@
     "build": "electron-vite build && vite build -c web/vite.config.mjs",
     "preview": "electron-vite preview",
     "installer": "node build/make-installer.mjs",
+    "update-packs": "node build/make-update.mjs",
     "web": "vite build -c web/vite.config.mjs"
   },
   "devDependencies": {

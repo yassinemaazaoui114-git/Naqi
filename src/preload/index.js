@@ -73,6 +73,14 @@ contextBridge.exposeInMainWorld('naqi', {
   openWeb: () => ipcRenderer.invoke('web-open'),
   // Share to Naqi (T11.5): a naqi:// link from the "Clean in Naqi" bookmark -> { url } (clean and play it) or { error }
   onLink: (fn) => ipcRenderer.on('naqi-link', (_event, link) => fn(link)),
+  // Naqi updates itself (T14.1): state = { state: 'none' | 'offer' | 'down' | 'fail' | 'ready', version, from,
+  // notes, size, got (bytes), error, later }; getUpdate() also gives done = { ok, version, error } once after an update
+  getUpdate: () => ipcRenderer.invoke('update-get'),
+  onUpdate: (fn) => ipcRenderer.on('update-state', (_event, s) => fn(s)),
+  installUpdate: () => ipcRenderer.invoke('update-install'),
+  cancelUpdate: () => ipcRenderer.invoke('update-cancel'),
+  laterUpdate: () => ipcRenderer.invoke('update-later'),
+  restartUpdate: () => ipcRenderer.invoke('update-restart'),
   // Copy details on an engine error: { where, title, text } -> the text put on the clipboard (no private data)
   copyDetails: (what) => ipcRenderer.invoke('error-details', what)
 })

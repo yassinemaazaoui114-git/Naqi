@@ -6,6 +6,7 @@ import { details, remember } from './details'
 import { Engine } from './engine'
 import { devLinks, linkIn, parseLink, registerLinks } from './links'
 import { applyLogin, setupTray, startHidden } from './tray'
+import * as update from './update'
 import { Web } from './web'
 
 // Installed (T7.1): the engine is packed into resources\engine\NaqiEngine.exe; in dev it is engine\server.py
@@ -251,6 +252,7 @@ app.whenReady().then(async () => {
   engine.start()
   const win = createWindow()
   const tray = setupTray(win, icon, loadSettings, saveSettings, openWeb)
+  const updater = update.setupUpdate(win, engine)   // Naqi updates itself (T14.1)
   // Share to Naqi (T11.5): a naqi:// link Windows started Naqi with, or passed on to the Naqi already running
   const sendLink = (raw) => {
     const link = parseLink(raw)
@@ -279,12 +281,12 @@ app.whenReady().then(async () => {
     share: () => import('./sharetest'), frame: () => import('./frametest'), upright: () => import('./uprighttest'),
     resume: () => import('./resumetest'), preview: () => import('./previewtest'), queue: () => import('./queuetest'),
     slips: () => import('./slipstest'), original: () => import('./originaltest'), jump: () => import('./jumptest'),
-    web: () => import('./webtest') }
+    web: () => import('./webtest'), update: () => import('./updatetest') }
   // Self-tests run silent (Yassine, 2026-11-27): the window's sound is muted, the player itself is unchanged
   if (process.env.NAQI_SELFTEST) win.webContents.setAudioMuted(true)
   if (tests[process.env.NAQI_SELFTEST]) {
     const which = tests[process.env.NAQI_SELFTEST]()
-    const test = async () => (await which).run(win, engine, tray, web)
+    const test = async () => (await which).run(win, engine, tray, web, updater)
     if (win.webContents.isLoading()) win.webContents.once('did-finish-load', test)
     else test()
   } else if (process.env.NAQI_SELFTEST) (await import('./selftest')).run(win, engine)
@@ -305,5 +307,5 @@ app.on('before-quit', (event) => {
   const page = BrowserWindow.getAllWindows()[0]?.webContents
   const kept = page && !page.isDestroyed() ? page.executeJavaScript('window.naqiKeepPlace?.()').catch(() => {}) : null
   Promise.race([kept, new Promise((resolve) => setTimeout(resolve, KEEP_PLACE_MS))])
-    .then(() => engine.stop()).then(() => { stopped = true; app.quit() })
+    .then(() => engine.stop()).then(() => update.beforeExit()).then(() => { stopped = true; app.quit() })
 })

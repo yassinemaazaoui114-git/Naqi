@@ -1,0 +1,23 @@
+/* "A new Naqi is ready" (update.js, T14.1): the card in the middle, the same popup as the library's Remove check
+   (.ask in design/components.css), a little wider for the notes. */
+.upd { width: min(420px, calc(100vw - 32px)); gap: var(--s3); }
+.upd-head { display: flex; align-items: center; gap: var(--s3); }
+.upd-head img { width: 40px; height: 40px; border-radius: 11px; box-shadow: var(--shadow-1); flex: none; }
+.upd-head .card-title { margin: 0; }
+.upd-ver { font-size: var(--text-sm); color: var(--muted); }
+.upd-ver b { color: var(--clean); font-weight: 600; }
+.upd-body { display: grid; gap: var(--s3); }
+.upd-body .ask-actions { margin-top: var(--s1); }
+.upd-body .meta { margin: 0; font-size: var(--text-sm); }
+.upd-label { margin: var(--s1) 0 0; }
+.upd-notes { margin: 0; padding: 0; list-style: none; display: grid; gap: 7px; font-size: 13.5px; max-height: 40vh; overflow: auto; }
+.upd-notes li { display: grid; grid-template-columns: 16px 1fr; gap: var(--s2); }
+.upd-notes li::before { content: ''; width: 6px; height: 6px; margin: 7px 0 0 4px; border-radius: var(--r-full); background: var(--clean); }
+.upd-prog { display: grid; gap: var(--s2); }
+.upd-prog-line { display: flex; justify-content: space-between; gap: var(--s3); font-size: var(--text-sm); color: var(--muted); }
+.upd-prog-line b { color: var(--text); font-weight: 600; }
+.upd-ready { display: grid; gap: var(--s1); }
+.upd-strong { margin: 0; font-weight: 600; }
+.upd-body.upd-swap { animation: upd-swap var(--t-slow) var(--ease-out) both; }
+@keyframes upd-swap { from { opacity: 0; transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) { .upd-body.upd-swap { animation: none; } }

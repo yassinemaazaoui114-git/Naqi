@@ -19,6 +19,7 @@ import { onRated, rate, rateEl, showRating } from './rating.js'
 import { scrollWithin } from './scroll.js'
 import { seg } from './seg.js'
 import { setupSide } from './side.js'
+import { setupUpdate } from './update.js'
 
 const $ = (sel, root = document) => root.querySelector(sel)
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)]
@@ -887,5 +888,6 @@ async function init() {
   showEngine(await window.naqi.engineStatus())
   library.load()
   url.focus()
+  setupUpdate({ toast })
 }
 init()
