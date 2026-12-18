@@ -214,6 +214,8 @@ function draw() {
   const shown = all.filter(matches)
   const rows = new Map($$('li[data-id]', list).map((li) => [Number(li.dataset.id), li]))
   for (const [id, li] of rows) if (!all.some((it) => it.id === id) && !li.classList.contains('is-leaving')) li.remove()
+  // Only a row out of its place is moved: taking rows out and back in loses the focus and can shift the scrolled list
+  let place = light
   for (const it of all) {
     let li = rows.get(it.id)
     if (!li) {
@@ -223,7 +225,10 @@ function draw() {
     }
     fill(li, it)
     li.hidden = !shown.includes(it)
-    list.append(li)   // in order, newest first
+    let next = place.nextElementSibling
+    while (next && next !== li && next.classList.contains('is-leaving')) next = next.nextElementSibling
+    if (next !== li) list.insertBefore(li, next)   // in order, newest first
+    place = li
   }
   lib.drawn = true
   if (lib.picked && !shown.some((it) => it.id === lib.picked)) lib.picked = null
@@ -455,7 +460,9 @@ function tick(id) {
   if (itemOf(id)?.state === 'cleaning') return
   if (lib.ticked.has(id)) lib.ticked.delete(id)
   else lib.ticked.add(id)
-  draw()
+  // Only this row changes: the list is not drawn again, so it stays where it was scrolled
+  $(`li[data-id="${id}"] .lib-row`, list)?.setAttribute('aria-pressed', lib.ticked.has(id))
+  drawPickBar()
 }
 
 function drawPickBar() {

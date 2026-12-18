@@ -39,6 +39,9 @@ export async function run(win, engine) {
     if (!/naqie-t3\.1[\\/]?$/.test(data)) throw new Error('NAQIE_DATA must be a folder named naqie-t3.1 (the real history is never used)')
     rmSync(data, { recursive: true, force: true })
     check('engine ready', await until(() => engine.status.status === 'ready', 90000), engine.status.gpu?.name)
+    win.setAlwaysOnTop(true)   // a covered window does not paint, so rows never finish folding away
+    win.moveTop()
+    await page(`document.body.removeAttribute('data-side')`)   // the side bar open, whatever is remembered (not saved)
     await reload()
     await sleep(600)
     check('empty library shows the empty state', await page(`!document.querySelector('#lib-empty').hidden && document.querySelector('#lib').hidden`))
@@ -144,6 +147,23 @@ export async function run(win, engine) {
     await page(`document.querySelector('#lib-pick-all').click()`)
     await sleep(200)
     check('Select none clears them', (await ticked()).length === 0)
+    // A list longer than its box, scrolled down: ticking with the mouse (the row has the focus) must not move it
+    await page(`(() => { const l = document.querySelector('#lib'); l.style.flex = 'none'; l.style.height = '130px'; l.scrollTop = 9999 })()`)
+    await sleep(300)
+    const top = () => page(`Math.round(document.querySelector('#lib').scrollTop)`)
+    const scrolled = await top()
+    const tops = []
+    await page(`(() => { window.libMoves = 0; window.libWatch = new MutationObserver((m) => { window.libMoves += m.length }); window.libWatch.observe(document.querySelector('#lib'), { childList: true }) })()`)
+    for (const id of [...two, ...two]) {
+      await page(`document.querySelector('#lib li[data-id="${id}"] .lib-row').focus({ preventScroll: true })`)
+      await clickRow(id)
+      await sleep(200)
+      tops.push(await top())
+    }
+    check('ticking in a scrolled list keeps its place', scrolled > 50 && tops.every((t) => t === scrolled), `${scrolled} -> ${tops.join(', ')}`)
+    check('... no row is taken out and put back', await page(`window.libWatch.disconnect(), window.libMoves`) === 0)
+    check('... and the ticked row keeps the focus', await page(`document.activeElement.closest('li')?.dataset.id`) === String(two[1]))
+    await page(`(() => { const l = document.querySelector('#lib'); l.style.flex = ''; l.style.height = '' })()`)
     for (const id of two) await clickRow(id)
     await shot('4b-select.png')
     await page(`document.querySelector('#lib-pick-remove').click()`)
@@ -236,6 +256,7 @@ export async function run(win, engine) {
   } catch (e) {
     check('test ran', false, e.message)
   } finally {
+    win.setAlwaysOnTop(false)
     nativeTheme.themeSource = theme
     note(fails ? `${fails} check(s) FAILED` : 'ALL PASSED')
     writeFileSync(join(outDir, 'log.txt'), log.join('\n') + '\n')
