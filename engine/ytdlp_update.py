@@ -7,7 +7,10 @@ against the SHA-256 PyPI lists for it) into `<data folder>\\yt-dlp\\<version>` a
   (idle()), else from the next time it is needed after a failure, or the next start.
 - fresh(): a link failed because the site changed (downloads.site_changed): use a newer copy already downloaded, or
   look for one now (at most once every RECHECK_S). True = a newer yt-dlp is now in use, so the link is tried again.
-A copy that does not import goes back to the one before and is never used again. Network trouble is silent."""
+A copy that does not import goes back to the one before and is never used again. Network trouble is silent.
+Each copy brings the yt-dlp-ejs it asks for (YouTube's puzzle solver; 2026-12-18: yt-dlp 2026.12.12 wants 0.9.0, and
+with the 0.8.0 that came with Naqi YouTube gave a Short only partly), unpacked next to it so it is found first; a copy
+downloaded before this, without it, gets it at the next start."""
 import hashlib
 import importlib
 import importlib.util
@@ -27,6 +30,8 @@ import files
 DIR = os.path.join(files.DATA_DIR, "yt-dlp")
 STATE = os.path.join(DIR, "state.json")
 PYPI = "https://pypi.org/pypi/yt-dlp/json"
+PYPI_AT = "https://pypi.org/pypi/{}/{}/json"   # one version of a package
+SOLVER = "yt_dlp_ejs"
 DAILY_S = 24 * 3600     # look for a newer yt-dlp once a day...
 RECHECK_S = 10 * 60     # ...and after a failure at most this often (several failing links ask PyPI once)
 TIMEOUT_S = 20
@@ -106,42 +111,78 @@ def version():
 def _check():
     """Download a newer yt-dlp than the newest one there is, if PyPI has one. Returns its version or None."""
     _info["asked"] = time.time()
-    with urllib.request.urlopen(PYPI, timeout=TIMEOUT_S) as r:
-        meta = json.load(r)
+    meta = _pypi(PYPI)
     latest = meta["info"]["version"]
     have, _ = _downloaded()
     if _ver(latest) <= max(_ver(_info["own"]), _ver(have or "0")) or latest in _read_state().get("bad", []):
         return None
-    wheel = next(u for u in meta["urls"] if u["packagetype"] == "bdist_wheel" and u["filename"].endswith(
-        "-py3-none-any.whl"))
     os.makedirs(DIR, exist_ok=True)
     work = tempfile.mkdtemp(prefix="new-", dir=DIR)
     try:
-        path = os.path.join(work, wheel["filename"])
-        with urllib.request.urlopen(wheel["url"], timeout=TIMEOUT_S) as r, open(path, "wb") as f:
-            shutil.copyfileobj(r, f)
-        with open(path, "rb") as f:
-            if hashlib.sha256(f.read()).hexdigest() != wheel["digests"]["sha256"]:
-                raise ValueError("the downloaded yt-dlp does not match PyPI's checksum")
         unpacked = os.path.join(work, "files")
-        with zipfile.ZipFile(path) as z:
-            z.extractall(unpacked, [n for n in z.namelist() if n.startswith("yt_dlp/")])
+        _unpack(meta, "yt_dlp", unpacked, work)
+        _add_solver(meta, unpacked, work)
         os.replace(unpacked, os.path.join(DIR, latest))
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return latest
 
 
-def _activate():
-    """Use the newest downloaded copy now, in place of the yt-dlp loaded so far. False if there is none newer or
-    it does not import (then the one before stays and that copy is marked bad)."""
+def _pypi(url):
+    with urllib.request.urlopen(url, timeout=TIMEOUT_S) as r:
+        return json.load(r)
+
+
+def _unpack(meta, package, into, work):
+    """Download the pure-Python wheel PyPI lists in meta, check its SHA-256 and unpack only `package`/ into `into`."""
+    wheel = next(u for u in meta["urls"] if u["packagetype"] == "bdist_wheel" and u["filename"].endswith(
+        "-py3-none-any.whl"))
+    path = os.path.join(work, wheel["filename"])
+    with urllib.request.urlopen(wheel["url"], timeout=TIMEOUT_S) as r, open(path, "wb") as f:
+        shutil.copyfileobj(r, f)
+    with open(path, "rb") as f:
+        if hashlib.sha256(f.read()).hexdigest() != wheel["digests"]["sha256"]:
+            raise ValueError(f"the downloaded {package} does not match PyPI's checksum")
+    with zipfile.ZipFile(path) as z:
+        z.extractall(into, [n for n in z.namelist() if n.startswith(package + "/")])
+
+
+def _add_solver(meta, into, work):
+    """Put the yt-dlp-ejs version yt-dlp's metadata pins ("yt-dlp-ejs==0.9.0") into `into`. None pinned: nothing."""
+    pinned = next((m.group(1) for d in meta["info"].get("requires_dist") or []
+                   if (m := re.match(r"yt-dlp-ejs\s*==\s*([\w.]+)", d))), None)
+    if pinned:
+        _unpack(_pypi(PYPI_AT.format("yt-dlp-ejs", pinned)), SOLVER, into, work)
+
+
+def _repair():
+    """The newest downloaded copy came without its solver (downloaded before 2026-12-18): add it. True if added."""
     version, folder = _downloaded()
-    if not version or _ver(version) <= _ver(_info["active"]):
+    if not version or os.path.isdir(os.path.join(folder, SOLVER)):
+        return False
+    work = tempfile.mkdtemp(prefix="new-", dir=DIR)
+    try:
+        part = os.path.join(work, "files")
+        _add_solver(_pypi(PYPI_AT.format("yt-dlp", version)), part, work)
+        if not os.path.isdir(os.path.join(part, SOLVER)):
+            return False
+        os.replace(os.path.join(part, SOLVER), os.path.join(folder, SOLVER))
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    return True
+
+
+def _activate(again=False):
+    """Use the newest downloaded copy now, in place of the yt-dlp loaded so far. False if there is none newer or
+    it does not import (then the one before stays and that copy is marked bad). again: load the one in use once more
+    (its solver was just added)."""
+    version, folder = _downloaded()
+    if not version or _ver(version) < _ver(_info["active"]) or (_ver(version) == _ver(_info["active"]) and not again):
         return False
     before = _info["path"]
 
     def load(path):
-        for name in [n for n in sys.modules if n == "yt_dlp" or n.startswith("yt_dlp.")]:
+        for name in [n for n in sys.modules if n.split(".")[0] in ("yt_dlp", SOLVER)]:
             del sys.modules[name]
         if _info["path"] in sys.path:
             sys.path.remove(_info["path"])
@@ -192,6 +233,11 @@ def daily(idle=lambda: True):
     """Once a day (at engine start): look for a newer yt-dlp and use it at once if nothing is running."""
     use_newest()
     with _lock:
+        try:
+            if _repair() and idle():
+                _activate(again=True)
+        except Exception:
+            pass
         if time.time() - _read_state().get("checked", 0) < DAILY_S:
             return
         try:

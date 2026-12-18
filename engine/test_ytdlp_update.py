@@ -36,7 +36,7 @@ def under_dir():
 def back_to_own():
     """Naqi's own yt-dlp again (the test deletes the copy in use, which the engine never does)."""
     import importlib
-    for name in [n for n in sys.modules if n == "yt_dlp" or n.startswith("yt_dlp.")]:
+    for name in [n for n in sys.modules if n.split(".")[0] in ("yt_dlp", "yt_dlp_ejs")]:
         del sys.modules[name]
     if yu._info["path"] in sys.path:
         sys.path.remove(yu._info["path"])
@@ -60,9 +60,9 @@ try:
     yu.daily(idle=lambda: False)
     check("daily check downloads it, but waits while a job runs",
           os.path.isdir(os.path.join(yu.DIR, latest)) and yu.version() == "2000.01.01" and not under_dir())
-    check("only yt_dlp files unpacked, no work files left",
+    check("only yt_dlp and its solver yt_dlp_ejs unpacked, no work files left",
           sorted(os.listdir(yu.DIR)) == sorted([latest, "state.json"])
-          and os.listdir(os.path.join(yu.DIR, latest)) == ["yt_dlp"], str(os.listdir(yu.DIR)))
+          and sorted(os.listdir(os.path.join(yu.DIR, latest))) == ["yt_dlp", "yt_dlp_ejs"], str(os.listdir(yu.DIR)))
     checked = json.load(open(yu.STATE))["checked"]
     check("check time kept", time.time() - checked < 60)
     t = time.perf_counter()
@@ -74,6 +74,16 @@ try:
           and downloads.DownloadCancelled is sys.modules["yt_dlp.utils"].DownloadCancelled)
     url, headers, at, _ = downloads.video_stream(SHORT)
     check("a link is read with the swapped-in yt-dlp", bool(url and url.startswith("http")))
+    import yt_dlp_ejs
+    check("its solver comes from the same folder", os.path.normcase(yt_dlp_ejs.__file__).startswith(os.path.normcase(yu.DIR)), yt_dlp_ejs.__file__)
+
+    # A copy downloaded before the solver came with it: the next start adds it and loads it again
+    shutil.rmtree(os.path.join(yu.DIR, latest, "yt_dlp_ejs"))
+    yu.daily(idle=lambda: True)
+    import yt_dlp_ejs
+    check("a copy without its solver gets it at the next start, used at once",
+          os.path.isdir(os.path.join(yu.DIR, latest, "yt_dlp_ejs")) and yu.version() == latest
+          and os.path.normcase(sys.modules["yt_dlp_ejs"].__file__).startswith(os.path.normcase(yu.DIR)), sys.modules["yt_dlp_ejs"].__file__)
 
     # A new engine start picks the downloaded copy before yt_dlp is imported
     import subprocess
