@@ -16,7 +16,7 @@ const outDir = join(app.getAppPath(), 'test_out', 't12.4')
 const YOUTUBE = process.env.NAQI_WEB_YT || 'https://www.youtube.com/watch?v=aqz-KE-bpKQ'   // Big Buck Bunny, 10.6 min
 const OTHER = process.env.NAQI_WEB_OTHER || 'https://commons.wikimedia.org/wiki/File:Big_Buck_Bunny_4K.webm'   // 10.6 min
 const PLAY_S = Number(process.env.NAQI_WEB_PLAY_S || 60)
-// Brave (Yassine's browser, 2026-11-28); NAQI_WEB_BROWSERS=brave,edge,chrome picks others too
+// Brave by default; NAQI_WEB_BROWSERS=brave,edge,chrome picks others too
 const BROWSERS = [
   ['Brave', 'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe'],
   ['Brave', join(process.env.LOCALAPPDATA || '', 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe')],

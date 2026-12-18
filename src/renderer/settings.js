@@ -55,7 +55,7 @@ $('#set-folder-change').addEventListener('click', async () => {
 })
 $('#set-folder-show').addEventListener('click', () => window.naqi.showInFolder(s.settings.folder))
 
-// ---------- Cleaned sounds kept: 2 weeks / 5 GB unless changed (v5 SPEC rule, Yassine 2026-11-26) ----------
+// ---------- Cleaned sounds kept: 2 weeks / 5 GB unless changed (old Naqi's rule) ----------
 const days = seg($('#set-days'), () => setKeep())
 const gb = seg($('#set-gb'), () => setKeep())
 $('#keep-bars').innerHTML = Array.from({ length: BARS }, (_, i) =>

@@ -11,9 +11,9 @@ import { join } from 'node:path'
 // captions), sound/<id>.bin (each played sound: the cleaned one and the original). The video itself is put together
 // afterwards by demo/compose (captions, pointer, sound).
 const FPS = 30
-// Janardanan Wildlife, Bar Headed Goose (CC BY): a man narrating over loud music, birds only (Yassine, 2026-11-28)
+// Janardanan Wildlife, Bar Headed Goose (CC BY): a man narrating over loud music, birds only
 const LINK = 'https://www.youtube.com/watch?v=5vi5nzqs8Gk'
-// The window settings the demo is recorded with (Yassine's own settings.json is put back afterwards)
+// The window settings the demo is recorded with (the user's own settings.json is put back afterwards)
 const LOOK = { sidebar: 'open', theater: '0', steady: '0', marks: '1', volume: '1', queue: '[]' }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)
@@ -148,7 +148,7 @@ export async function run(win, engine) {
     if (event === 'save' && v.state !== 'running') saves.push(v)
   })
   const theme = nativeTheme.themeSource
-  // theme.json and settings.json are Yassine's own: put back afterwards
+  // theme.json and settings.json are the user's own: put back afterwards
   const keep = (name) => { const f = join(app.getPath('userData'), name); return { f, was: existsSync(f) ? readFileSync(f) : null } }
   const kept = [keep('theme.json'), keep('settings.json')]
   const putBack = () => { for (const k of kept) { if (k.was) writeFileSync(k.f, k.was); else rmSync(k.f, { force: true }) } }
@@ -263,7 +263,7 @@ export async function run(win, engine) {
     await sleep(300)
     mark('cut-')
     mark('original')
-    await sleep(700)   // only a glimpse: the music is not meant to be heard (Yassine)
+    await sleep(700)   // only a glimpse: the music is not meant to be heard
     await click('#sound-switch [data-value="clean"]', { wait: 200 })
     mark('clean')
     await sleep(2000)

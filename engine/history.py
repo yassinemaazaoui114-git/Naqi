@@ -200,7 +200,7 @@ def set_rating(row_id, rating):
 RESUME_MIN_LENGTH_S = 60    # shorter items always open from the start
 RESUME_MIN_AT_S = 10        # stopped in the first seconds: not started really, it opens from the start
 FINISHED_SHARE = 0.9        # past 90%...
-FINISHED_LEFT_S = 60        # ...or in the last 60 s it counts as finished (Yassine, 2026-11-27)
+FINISHED_LEFT_S = 60        # ...or in the last 60 s it counts as finished
 
 
 def resume_at(at, length):

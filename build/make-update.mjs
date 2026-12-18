@@ -1,4 +1,4 @@
-// Makes the update packs for a new version (T14.1, SPEC R55): npm run update-packs. Publishing is Yassine's call.
+// Makes the update packs for a new version: npm run update-packs.
 // Needs the app folder of this version, made by `npm run installer` (or `NAQI_NO_SETUP=1 npm run installer`, which
 // stops before Inno Setup), and build\release-notes.txt: what is new, one line each (shown in Naqi's card).
 // Result: %USERPROFILE%\Naqi6-build\updates\v<version>\ with naqi-update.json and the packs of the pieces that

@@ -12,7 +12,7 @@ exe, ico, version = sys.argv[1:4]
 config.CONF["workpath"] = tempfile.gettempdir()   # CopyIcons expects to run inside a PyInstaller build
 icon.CopyIcons(exe, ico)
 nums = tuple(int(n) for n in (version.split(".") + ["0"] * 4)[:4])
-strings = [("CompanyName", "Yassine"), ("FileDescription", "Naqi"), ("FileVersion", version),
+strings = [("CompanyName", "Naqi"), ("FileDescription", "Naqi"), ("FileVersion", version),
            ("InternalName", "Naqi"), ("OriginalFilename", "Naqi.exe"), ("ProductName", "Naqi"),
            ("ProductVersion", version)]
 info = v.VSVersionInfo(

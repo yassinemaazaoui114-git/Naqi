@@ -1,4 +1,4 @@
-// "A new Naqi is ready" (T14.1, SPEC R55; Yassine's pick: the card in the middle, 2026-12-18). The main process
+// "A new Naqi is ready" (a card in the middle). The main process
 // (src/main/update.js) checks once a day; this card asks before anything is downloaded or installed.
 // offer: what is new, Later / Install now. down: the download (Hide keeps it going, Cancel stops it).
 // fail: nothing was changed, Later / Try again. ready: At the next start / Restart now. After an update a toast says

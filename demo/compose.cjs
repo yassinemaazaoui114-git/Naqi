@@ -17,12 +17,12 @@ const WORK = process.env.NAQI_DEMO_WORK
 const OUT = process.env.NAQI_DEMO_OUT
 const SOURCE = process.env.NAQI_DEMO_SOURCE
 const BEFORE_AT = Number(process.env.NAQI_DEMO_BEFORE_AT || 53)
-const BEFORE_S = 1.2      // "before" only a glimpse: the music is not meant to be heard (Yassine, 2026-11-28)
+const BEFORE_S = 1.2      // "before" only a glimpse: the music is not meant to be heard
 const AFTER_S = 4         // "after": the cleaned sound at the same moment
-const MAX_S = 600         // no length limit (Yassine, 2026-11-28: normal speed, only the waits faster)
+const MAX_S = 600         // no length limit (normal speed, only the waits faster)
 const FPS = 30
 const sec = (s) => Math.round(s * FPS)
-const FF_CLEAN = 3        // waits for the cleaning (and the original sound loading) play 3x (Yassine, 2026-11-28)
+const FF_CLEAN = 3        // waits for the cleaning (and the original sound loading) play 3x
 const FF_SAVE = 2         // the save's wait plays 2x
 
 const CHAPTERS = {
@@ -37,7 +37,7 @@ function captions(m, ctx) {
   const n = (x, d = 0) => Number(x).toFixed(d)
   return {
     'go-link': 'Paste a link, then <em>Clean and play</em>',
-    // the first Clean and play step by step, with the times measured in this recording (Yassine, 2026-11-28)
+    // the first Clean and play step by step, with the times measured in this recording
     downloaded: `1. Sound downloaded in <em>${n(ctx.download, 1)} s</em>`,
     'first-clean': `2. First 2 minutes cleaned in <em>${n(ctx.clean, 1)} s</em>`,
     'sound-plays': `3. Plays <em>${n(ctx.plays, 1)} s</em> after the click`,

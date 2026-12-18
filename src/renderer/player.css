@@ -63,7 +63,7 @@
 .screen[data-waiting='true'] .screen-tag { opacity: 0; }
 
 /* Upright pictures (ROADMAP T13.3, SPEC R47): a picture taller than wide (Shorts, TikTok, Reels, a phone video) makes
-   the screen an upright card shaped like it, as tall as the player allows, in the middle (Yassine, 2026-11-27: like
+   the screen an upright card shaped like it, as tall as the player allows, in the middle (like
    YouTube's Shorts page); the card around it steps back so only the picture's card is seen. --ratio is its width /
    height (player.js). Fullscreen is the whole display: there the picture fills the height. */
 .player { transition: background-color var(--t-normal) ease, border-color var(--t-normal) ease, box-shadow var(--t-normal) ease; }
@@ -222,7 +222,7 @@
   .sound-switch[data-loading='true']::before { animation: none; opacity: 0.6; }
 }
 
-/* Save (Yassine, 2026-12-17: option 2, a button on the bar): a dark glass card over the picture, like the settings menu,
+/* Save (a button on the bar): a dark glass card over the picture, like the settings menu,
    rising from its button. It shows one moment at a time: the choices, the progress (a big percent and a thick bar), the
    result; its height holds the choices and the progress alike, so Save turns into Cancel in the same place. Closed
    while saving, the ring round the button goes on. */
@@ -262,7 +262,7 @@
 .save-panel:not([data-state='done']) .save-ok { display: none; }
 .save-panel:not([data-state='idle']) .save-view > * { animation: swap-in var(--t-normal) var(--ease-out) both; }
 .save-pct { margin: 0; font: 600 26px / 1 var(--font-display); }
-.save-run .bar { height: 10px; background: var(--border-strong); }   /* thick (Yassine, 2026-12-17; it was a 3 px line) */
+.save-run .bar { height: 10px; background: var(--border-strong); }   /* thick (it was a 3 px line) */
 .save-ok { margin: 0; display: flex; align-items: center; gap: var(--s2); font-weight: 600; color: var(--clean); }
 .save-status { margin: 0; font-size: var(--text-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .save-status:empty { display: none; }
@@ -276,7 +276,7 @@
 .save-panel[data-state='idle'] #save-show:not(:only-child) { flex: none; width: 36px; padding: 0; }
 .save-panel[data-state='idle'] #save-show span { display: none; }
 /* T13.9: the verdict at the title's right, like YouTube's thumbs under a video; Quick slip drops a card from its button
-   (Yassine, 2026-12-17), over the empty side of a tall picture or the top right corner of a wide one */
+   over the empty side of a tall picture or the top right corner of a wide one */
 .watch-head { position: relative; z-index: 5; }
 .watch-titles { flex: 1; }
 .watch-verdict { flex: none; display: flex; align-items: center; gap: var(--s2); }

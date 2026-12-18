@@ -7,7 +7,7 @@ import APPLY from './apply.ps1?raw'   // the installer step, run after Naqi has 
 
 // Naqi updates itself (T14.1, SPEC R55). The installed Naqi reads the version file of the latest GitHub release once
 // a day (when it opens, or comes back from the tray). A newer version shows a card (what is new, size): nothing is
-// downloaded or installed without "Install now" (Yassine, 2026-12-18). Only the pieces that changed are downloaded
+// downloaded or installed without "Install now". Only the pieces that changed are downloaded
 // (build/update-packs.mjs: app = the window, engine without the models, shell = Electron), each file checked with its
 // SHA-256, unpacked next to the app folder; then, after "Restart now" (or at the next quit), a small PowerShell
 // script waits for Naqi to end, swaps the pieces in (the models move into a new engine), puts everything back if a

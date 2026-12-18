@@ -13,7 +13,7 @@
 AppId={{4C7E2B19-93D5-4E0A-B6F1-2A8D5C3E7F40}
 AppName={#AppName}
 AppVersion={#AppVersion}
-AppPublisher=Yassine
+AppPublisher=Naqi
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes

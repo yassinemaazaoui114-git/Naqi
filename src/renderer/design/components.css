@@ -13,7 +13,7 @@ body {
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
-/* Light: Yassine's light wave picture (purple to green) under a thin white veil, so glass and text keep their contrast */
+/* Light: the light wave picture (purple to green) under a thin white veil, so glass and text keep their contrast */
 body::before {
   content: '';
   position: fixed;
@@ -25,7 +25,7 @@ body::before {
     url('../assets/bg/light-1.webp') center / cover no-repeat,
     var(--bg);
 }
-/* Dark: Yassine's wave picture (purple to green) under a light dark veil, so glass and text keep their contrast */
+/* Dark: the wave picture (purple to green) under a light dark veil, so glass and text keep their contrast */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) body::before {
     background:

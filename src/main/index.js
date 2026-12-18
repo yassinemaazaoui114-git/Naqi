@@ -282,7 +282,7 @@ app.whenReady().then(async () => {
     resume: () => import('./resumetest'), preview: () => import('./previewtest'), queue: () => import('./queuetest'),
     slips: () => import('./slipstest'), original: () => import('./originaltest'), jump: () => import('./jumptest'),
     web: () => import('./webtest'), update: () => import('./updatetest') }
-  // Self-tests run silent (Yassine, 2026-11-27): the window's sound is muted, the player itself is unchanged
+  // Self-tests run silent: the window's sound is muted, the player itself is unchanged
   if (process.env.NAQI_SELFTEST) win.webContents.setAudioMuted(true)
   if (tests[process.env.NAQI_SELFTEST]) {
     const which = tests[process.env.NAQI_SELFTEST]()

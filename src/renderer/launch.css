@@ -52,7 +52,7 @@
   .launch.is-leaving .launch-wave { transform: none; }
 }
 
-/* ---------- The other designs (Yassine chose the ring, SPEC R35); the one above is NAQI_INTRO=wave ---------- */
+/* ---------- The other designs (the ring was chosen); the one above is NAQI_INTRO=wave ---------- */
 
 /* Sweep: a clean line crosses the wave left to right; behind it only the voices are left */
 .launch[data-variant='sweep'] .launch-wave { position: relative; gap: 4px; height: 56px; }

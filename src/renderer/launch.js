@@ -1,7 +1,7 @@
 // Launch intro (once per start, launch.css): starts when the window is really on screen (it opens hidden until its
 // first paint), then hands off to Home by flying its logo or line onto the same one on the page. The page under it is
 // live the whole time; a click or a key ends the intro at once.
-// Yassine chose the ring (2026-11-23, SPEC R35). The others stay to switch to one day: NAQI_INTRO=wave (the page's
+// The ring was chosen. The others stay to switch to one day: NAQI_INTRO=wave (the page's
 // own markup, his first liked one) | sweep | headline. The ring holds a moment (hold, ms) once it is whole.
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
 

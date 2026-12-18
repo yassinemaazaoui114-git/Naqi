@@ -257,7 +257,7 @@ function cleanAndPlay(link) {
 // ---------- Share to Naqi (ROADMAP T11.5) ----------
 // The "Clean in Naqi" bookmark sends the open video page as naqi://clean?url=...; the main process checks it (a web
 // link only) and Naqi comes to the front with the link in the box on Home. Nothing starts until Clean and play is
-// clicked (Yassine, 2026-11-27). While a cleaning runs nothing is replaced: a toast says to click the bookmark again.
+// clicked. While a cleaning runs nothing is replaced: a toast says to click the bookmark again.
 window.naqi.onLink((l) => {
   if (l.error) return toast('error', 'Naqi could not use that link', l.error)
   if (state.busy) return toast('error', 'Naqi is busy cleaning', 'Wait until it is done (or cancel it), then click the bookmark again.')

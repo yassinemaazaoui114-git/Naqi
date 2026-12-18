@@ -1,11 +1,11 @@
-// The library side bar folds away (T11.1, like Claude's): the button at its top or Ctrl+B folds it to a thin strip,
+// The library side bar folds away: the button at its top or Ctrl+B folds it to a thin strip,
 // and Naqi remembers it. Folded, a hover on the strip (on the window's left edge in theater) slides the library out
 // over the page and leaving slides it back; the button in it pins it open again. Styles in home.css.
 const $ = (s) => document.querySelector(s)
 const body = document.body
 const side = $('.side')
 const toggle = $('#side-toggle')
-const OPEN_MS = 400    // a mouse only passing over the strip does not open it (Yassine, 2026-11-26: 0.4 s)
+const OPEN_MS = 400    // a mouse only passing over the strip does not open it (0.4 s)
 const CLOSE_MS = 280   // nor does slipping off its edge for a moment close it
 const FOLD_MS = 480    // home.css --fold-t, and a little more
 let closed = false

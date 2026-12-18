@@ -278,7 +278,7 @@ aside.side .lib { min-height: 150px; }   /* wins over .side .lib's min-height: 0
    right edge and the page column's edge move with the same time and curve, so the two travel as one piece and no gap
    opens between them: folding, the library slides under the strip while the page follows it; opening, it slides out
    from under the strip pushing the page. A hover slides the panel out over the page instead (side.js).
-   The times (Yassine, 2026-11-26: "slightly slower"): fold 420 ms, hover out 300 ms, back 260 ms. */
+   The times: fold 420 ms, hover out 300 ms, back 260 ms. */
 body { --fold-t: 420ms; --peek-in: 300ms; --peek-out: 260ms; transition: grid-template-columns var(--fold-t) var(--ease-drawer); }
 body[data-side='closed'] { --side-w: var(--rail-w); }
 body[data-theater] { --side-w: 0px; --peek-x: 0px; }
@@ -295,7 +295,7 @@ body:is([data-side='closed'], [data-theater])[data-peek] .side {
   background: var(--glass-strong); box-shadow: var(--shadow-3);
   transition: transform var(--peek-in) var(--ease-drawer), visibility 0s;
 }
-/* The button (Yassine, 2026-11-26: "strip grows"): the strip itself widens into the library and narrows back. The
+/* The button ("strip grows"): the strip itself widens into the library and narrows back. The
    library stays in place and is uncovered from its left edge (clip-path), the uncovered edge moving with the page's edge
    (same time and curve); opening, its rows then come in one after another (side.js numbers them in --n). */
 body[data-folding='strip'] .side { transform: none; transition: none; animation: side-grow var(--fold-t) var(--ease-drawer) both; }
