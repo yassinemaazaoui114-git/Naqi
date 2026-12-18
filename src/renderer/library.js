@@ -27,7 +27,8 @@ const lib = {
   q: '',               // T10.6: the search text (name)
   f: { when: '', rating: '', from: '' },  // T10.6: the filters ('' = any)
   selecting: false,    // Select: a click ticks a row instead of picking it
-  ticked: new Set()    // ids ticked to be removed together
+  ticked: new Set(),   // ids ticked to be removed together
+  hide: new Set()      // T14.6: rows shown in "Cleaning for later" until they are clean (later.js)
 }
 
 // ---------- Search and filters (T10.6) ----------
@@ -214,7 +215,7 @@ function play(id) {
 
 // Rows are kept by id: new ones slide in, the rest stay still (so the light and an open row do not jump)
 function draw() {
-  const all = lib.items.filter((it) => !lib.leaving.has(it.id))
+  const all = lib.items.filter((it) => !lib.leaving.has(it.id) && !lib.hide.has(it.id))
   const shown = all.filter(matches)
   const rows = new Map($$('li[data-id]', list).map((li) => [Number(li.dataset.id), li]))
   for (const [id, li] of rows) if (!all.some((it) => it.id === id) && !li.classList.contains('is-leaving')) li.remove()
@@ -558,6 +559,14 @@ export async function load() {
     } catch { /* engine not up yet: it loads when the engine is ready */ }
   })()
   try { await loading } finally { loading = null }
+}
+
+// Clean for later (T14.6): these rows wait in their own group above the list until they are clean
+export function hide(ids) {
+  const next = new Set(ids)
+  if (next.size === lib.hide.size && [...next].every((id) => lib.hide.has(id))) return
+  lib.hide = next
+  draw()
 }
 
 export function select(id) {

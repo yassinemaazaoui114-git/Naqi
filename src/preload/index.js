@@ -10,7 +10,7 @@ contextBridge.exposeInMainWorld('naqi', {
   getTheme: () => ipcRenderer.invoke('theme-get'),
   setTheme: (mode) => ipcRenderer.invoke('theme-set', mode),
   // Cleaning jobs (engine/jobs.py): spec = { kind: 'play', source } or { kind: 'play', row } (clean again), { kind: 'sound', src, wav }, { kind: 'file', src, dst, kbps, height },
-  // { kind: 'files', files, out, fmt, height, kbps } or { kind: 'link', url, out, fmt, quality, playlist }
+  // { kind: 'files', files, out, fmt, height, kbps } or { kind: 'link', url, out, fmt, quality, playlist } (or urls: [links], T14.6)
   startJob: (spec) => ipcRenderer.invoke('job-start', spec),
   cancelJob: (id) => ipcRenderer.invoke('job-cancel', id),
   // The player jumped (T13.11): a part of the 'play' job not clean yet is cleaned first
@@ -55,6 +55,9 @@ contextBridge.exposeInMainWorld('naqi', {
   // Home page helpers
   fileKinds: (paths) => ipcRenderer.invoke('file-kinds', paths),   // -> { kinds: { path: 'audio' | 'video' } }
   pathForFile: (file) => webUtils.getPathForFile(file),             // a dropped File -> its path on disk
+  // Clean for later (T14.6): each link's title and length, a playlist as its videos ->
+  // { items: [{ url, title, duration (s or null), error (plain words or null) }] }
+  linkInfo: (urls) => ipcRenderer.invoke('links-info', urls),
   getSettings: () => ipcRenderer.invoke('settings-get'),
   setSettings: (patch) => ipcRenderer.invoke('settings-set', patch),
   chooseFiles: () => ipcRenderer.invoke('choose-files'),
@@ -63,12 +66,21 @@ contextBridge.exposeInMainWorld('naqi', {
   keepRule: () => ipcRenderer.invoke('keep-get'),
   setKeepRule: (days, gb) => ipcRenderer.invoke('keep-set', days, gb),
   setDevice: (device) => ipcRenderer.invoke('device-set', device),
+  // Health check (T14.4): part = 'ytdlp' | 'solver' | 'ffmpeg' | 'gpu' | 'models' | 'space' -> { part, state: 'ok' |
+  // 'warn' | 'bad', say, todo, fix: 'solver' | 'keep' | null, facts: [lines for Copy details] }; fixHealth('solver') ->
+  // { done: 'ok' | 'later' | false }
+  checkHealth: (part) => ipcRenderer.invoke('health-check', part),
+  fixHealth: (fix) => ipcRenderer.invoke('health-fix', fix),
   chooseFolder: () => ipcRenderer.invoke('choose-folder'),         // -> new settings, or null
   clipboardText: () => ipcRenderer.invoke('clipboard-text'),
   copyText: (text) => ipcRenderer.invoke('clipboard-write', text),
   // The clipboard for Home's copied-link offer (T10.4); empty during the other self-tests and the demo
   clipboardOffer: () => ipcRenderer.invoke('clipboard-offer'),
   showInFolder: (path) => ipcRenderer.invoke('show-in-folder', path),
+  // Saved files (T14.5): -> { files: [{ path, name, fmt: 'MP3' | 'MP4', title, row, here, size, when, day, folder,
+  // quality }] }, newest first (moved or deleted ones with here = false); openSaved(path) opens one in its Windows app
+  savedFiles: () => ipcRenderer.invoke('saved-files'),
+  openSaved: (path) => ipcRenderer.invoke('saved-open', path),
   // The Naqi website (T12.4): Naqi serves it on 127.0.0.1 and opens it in the browser
   openWeb: () => ipcRenderer.invoke('web-open'),
   // Share to Naqi (T11.5): a naqi:// link from the "Clean in Naqi" bookmark -> { url } (clean and play it) or { error }
@@ -81,6 +93,12 @@ contextBridge.exposeInMainWorld('naqi', {
   cancelUpdate: () => ipcRenderer.invoke('update-cancel'),
   laterUpdate: () => ipcRenderer.invoke('update-later'),
   restartUpdate: () => ipcRenderer.invoke('update-restart'),
+  // The "Done" card (T14.7): shown in the screen's corner when Naqi is not in front -> true (shown) or false (Naqi is in
+  // front: nothing shows); card = { kind, kicker, title, meta, picture, tall, glyph, count, id, ids, path, buttons }.
+  // onNoticeAct: its Play / Open Naqi was clicked -> { act: 'play' | 'library' | 'later', id, ids } (the window is back)
+  showDone: (card) => ipcRenderer.invoke('notice-show', card),
+  inFront: () => ipcRenderer.invoke('in-front'),
+  onNoticeAct: (fn) => ipcRenderer.on('notice-act', (_event, a) => fn(a)),
   // Copy details on an engine error: { where, title, text } -> the text put on the clipboard (no private data)
   copyDetails: (what) => ipcRenderer.invoke('error-details', what)
 })

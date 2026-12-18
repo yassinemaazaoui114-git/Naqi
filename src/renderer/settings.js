@@ -3,6 +3,7 @@
 // reaches the engine at once, the device starts the engine again. Opened by the gear at the bottom of the library or
 // the strip; Back (or Escape) returns where it was opened from. Home hears about its shared choices through a
 // 'naqi-settings' event (folder). MP3 quality is chosen when saving (Home's Options, the player's Save), not here.
+import * as health from './health.js'
 import * as pages from './pages.js'
 import * as player from './player.js'
 import { seg } from './seg.js'
@@ -17,14 +18,15 @@ const plain = (e) => String(e?.message || e).replace(/^Error invoking remote met
 // ---------- Opening and Back ----------
 export async function open() {
   if (pages.shown() === 'settings') return
-  s.back = pages.shown() === 'player' ? 'player' : pages.shown() === 'report' ? 'report' : 'home'
-  $('#settings-back').setAttribute('aria-label', `Back to ${{ home: 'Home', player: 'the player', report: 'Report a slip' }[s.back]}`)
+  s.back = ['player', 'report', 'saved'].includes(pages.shown()) ? pages.shown() : 'home'
+  $('#settings-back').setAttribute('aria-label', `Back to ${{ home: 'Home', player: 'the player', report: 'Report a slip', saved: 'Saved files' }[s.back]}`)
   s.settings = await window.naqi.getSettings()
   showFolder()
   pages.show('settings')
   showKeep()
   showDevice()
   showClose()
+  health.show(s.settings)
 }
 const goBack = (instant = false) => pages.show(s.back === 'player' && player.openId() === null ? 'home' : s.back, {}, { instant })
 $('#settings-back').addEventListener('click', () => goBack())
@@ -149,9 +151,10 @@ deviceEl.addEventListener('keydown', (e) => {
 async function showClose() {
   $('#set-tray').checked = s.settings.tray !== 'off'
   $('#set-login').checked = s.settings.login === 'on'
+  $('#set-sound').checked = s.settings.done_sound !== 'off'   // the "Done" card's sound (T14.7), on unless turned off
   if (!(await window.naqi.systemInfo()).packaged) $('#set-login-text').textContent = 'Naqi starts hidden in the tray when you sign in. Only the installed Naqi does this; here the choice is just kept.'
 }
-for (const [id, key] of [['#set-tray', 'tray'], ['#set-login', 'login']]) {
+for (const [id, key] of [['#set-tray', 'tray'], ['#set-login', 'login'], ['#set-sound', 'done_sound']]) {
   $(id).addEventListener('change', async (e) => { s.settings = await window.naqi.setSettings({ [key]: e.target.checked ? 'on' : 'off' }) })
 }
 

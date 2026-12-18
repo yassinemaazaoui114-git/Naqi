@@ -76,8 +76,9 @@ function askClean(at) {
 // ---------- Opening and closing ----------
 // Plays library item `id`; job: the running "Clean and play" job when it is this item. Throws the engine's
 // words: "again" when its cleaned sound is gone and it must be cleaned first. corner: Up next (T13.8) plays the next
-// item where the last one was, so a video ending in the corner goes on in the corner.
-export async function open(id, job = null, { corner: inTheCorner = false } = {}) {
+// item where the last one was, so a video ending in the corner goes on in the corner. play: false opens it paused
+// (T14.7b: a Clean and play that became playable while Naqi was not in front never sounds by itself).
+export async function open(id, job = null, { corner: inTheCorner = false, play = true } = {}) {
   // Already playing in the corner: back to it at the same moment
   if (id === p.id && inCorner()) { showPage(true); return p.item }
   const item = await window.naqi.openPlayer(id)
@@ -115,7 +116,7 @@ export async function open(id, job = null, { corner: inTheCorner = false } = {})
   drawMutes()
   loadMutes()
   drawSave()
-  audio.play().catch(() => { /* a later play() or Pause wins; the button shows the real state */ })
+  if (play) audio.play().catch(() => { /* a later play() or Pause wins; the button shows the real state */ })
   draw()
   window.dispatchEvent(new CustomEvent('naqi-player-opened', { detail: { id, rating: item.rating } }))
   return item
@@ -145,6 +146,19 @@ export const inCorner = () => !corner.hidden
 // The report page's moment is about what was just heard (Bad rating): the item waits, paused, in the corner
 export function pause() { audio.pause() }
 export const playhead = () => audio.currentTime || 0
+// The "Done" card (T14.7): is an item playing now, and the picture of this moment of the open item (or null)
+export const playing = () => p.id !== null && !audio.paused
+// Play on the "Done" card for the item open now (paused, or in the corner): the full player, going on from where it is
+export function resume(id) {
+  if (p.id !== id) return false
+  if (pages.shown() !== 'player') showPage(true)
+  if (audio.paused) toggle()
+  return true
+}
+export function frameOf(id) {
+  if (p.id !== id) return null
+  return { shot: shotOf(), tall: video.videoHeight > video.videoWidth }
+}
 
 // Off: back to Home, only when the player is the page shown (closing it from another page leaves that page)
 function showPage(on, instant = false) {

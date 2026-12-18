@@ -1,7 +1,7 @@
 {
   "name": "naqi",
   "productName": "Naqi",
-  "version": "6.0.0",
+  "version": "6.0.1",
   "private": true,
   "description": "Naqi: removes background music from videos, keeps speech, singing and sounds",
   "main": "out/main/index.js",

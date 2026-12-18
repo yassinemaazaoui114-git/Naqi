@@ -1,0 +1,61 @@
+/* The "Done" card (T14.7, SPEC R61): Naqi's glass card in the screen's corner, over the tray. Built from the design
+   tokens; the window around it is see-through, so the page has no background of its own. */
+html, body { background: transparent; min-height: 0; height: 100%; overflow: hidden; }
+body::before { display: none; }
+body { display: flex; align-items: flex-end; justify-content: flex-end; padding: 0 var(--s3) var(--s3) 0; user-select: none; cursor: default; }
+
+.nq-card {
+  position: relative; width: 352px; padding: var(--s3); border-radius: var(--r-xl);
+  background: var(--glass-strong); border: 1px solid var(--border-strong);
+  box-shadow: 0 2px 6px var(--ink), 0 12px 24px -12px var(--ink), inset 0 1px 0 var(--edge-light);
+  display: grid; grid-template-columns: auto 1fr auto; gap: var(--s3); align-items: start; overflow: hidden;
+  transform-origin: bottom right;
+}
+/* No blur behind (Windows does not blur through a see-through window): a near-solid card instead */
+@supports (color: light-dark(#000, #fff)) {
+  .nq-card { background: light-dark(rgb(255 255 255 / 0.97), rgb(24 33 58 / 0.97)); }
+}
+.nq-card[data-in] { animation: nq-in 520ms cubic-bezier(0.34, 1.3, 0.64, 1) both; }
+.nq-card[data-out] { animation: nq-out 240ms var(--ease-out) both; }
+@keyframes nq-in { from { opacity: 0; transform: translateY(18px) scale(0.94); } }
+@keyframes nq-out { to { opacity: 0; transform: translateY(10px) scale(0.97); } }
+
+/* The picture (or the item's sign), with the seal: a ring that closes into a tick */
+.nq-thumb { position: relative; width: 112px; height: 63px; border-radius: var(--r-md); overflow: hidden; background: var(--sunken);
+  box-shadow: var(--shadow-1); display: grid; place-items: center; color: var(--muted); }
+.nq-thumb.tall { width: 48px; height: 85px; }
+.nq-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.nq-thumb > .icon { width: 26px; height: 26px; margin-top: -12px; }
+.nq-thumb .nq-count { position: absolute; right: 6px; top: 5px; font-size: var(--text-xs); font-weight: 600; color: var(--muted); }
+.nq-seal { position: absolute; left: 6px; bottom: 6px; width: 26px; height: 26px; border-radius: 50%; background: rgb(0 0 0 / 0.55); display: grid; place-items: center; }
+.nq-thumb.tall .nq-seal { left: 50%; margin-left: -13px; }
+.nq-seal .seal-ring { position: absolute; inset: 0; width: 26px; height: 26px; transform: rotate(-90deg); }
+.nq-seal .seal-ring circle { fill: none; stroke: #34d399; stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 69; stroke-dashoffset: 9; }
+.nq-seal .tick { width: 14px; height: 14px; color: #34d399; }
+.nq-seal .tick path { stroke-dasharray: 20; stroke-dashoffset: 20; }
+.nq-card[data-in] .seal-ring circle { animation: ring-close 600ms 240ms var(--ease-out) forwards; }
+.nq-card[data-in] .tick path { animation: tick-draw 320ms 780ms var(--ease-out) forwards; }
+.nq-card:not([data-in]) .seal-ring circle { stroke-dashoffset: 0; }
+.nq-card:not([data-in]) .tick path { stroke-dashoffset: 0; }
+@keyframes ring-close { to { stroke-dashoffset: 0; } }
+@keyframes tick-draw { to { stroke-dashoffset: 0; } }
+
+.nq-txt { min-width: 0; display: grid; gap: 2px; }
+.nq-kicker { display: flex; align-items: center; gap: 6px; font-size: var(--text-xs); color: var(--clean); font-weight: 600; }
+.nq-kicker img { width: 14px; height: 14px; }
+.nq-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; overflow-wrap: anywhere; }
+.nq-meta { font-size: var(--text-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nq-x { margin: -4px -4px 0 0; }
+.nq-btns { grid-column: 1 / -1; display: flex; gap: var(--s2); }
+.nq-btns .btn { flex: 1; min-width: 0; }
+.nq-btns .btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Its time: the line at its foot runs out (8 s); the mouse on the card holds it */
+.nq-life { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--clean); opacity: 0.7; transform-origin: left; animation: drain 8s linear forwards; }
+.nq-card:hover .nq-life { animation-play-state: paused; }
+@keyframes drain { to { transform: scaleX(0); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .nq-card[data-in] { animation: fade-in 160ms ease both; }
+  @keyframes fade-in { from { opacity: 0; } }
+}

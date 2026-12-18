@@ -7,13 +7,16 @@ import { hydrateIcons, icon } from './design/icons.js'
 import { setupThemeButton } from './design/theme.js'
 import { setupTips } from './design/tips.js'
 import { detailsButton } from './details.js'
+import * as doneCard from './done.js'
 import { setupLaunch } from './launch.js'
+import * as later from './later.js'
 import * as library from './library.js'
 import * as pages from './pages.js'
 import * as player from './player.js'
 import * as queue from './queue.js'
 import './quickslip.js'
 import * as report from './report.js'
+import './saved.js'
 import './settings.js'
 import { onRated, rate, rateEl, showRating } from './rating.js'
 import { scrollWithin } from './scroll.js'
@@ -46,10 +49,13 @@ function isYouTube(url) {
   } catch { return false }
 }
 const isPlaylistLink = (url) => url.includes('list=') && isYouTube(url)
+// The playlist page of a video-in-a-playlist link (T14.6: the playlist read as its videos)
+const listOnly = (url) => { try { const u = new URL(url); return `https://www.youtube.com/playlist?list=${u.searchParams.get('list')}` } catch { return url } }
 const isPlaylistOnly = (url) => isPlaylistLink(url) && !url.includes('v=') && !url.includes('youtu.be/') && !url.includes('/shorts/')
 
 const state = {
   files: [],          // own files waiting for the button: { path, kind }
+  links: [],          // T14.6: several links waiting for the button: { url, title, duration, error, loading }
   busy: false,
   job: null,          // { id, kind } of the running job
   early: new Map(),   // job events that arrived before startJob answered (the engine sends the first at once)
@@ -72,6 +78,8 @@ const quality = seg($('#quality'), (v) => { remember(fmt.value() === 'mp3' ? { m
 const vfmt = seg($('#vfmt'), (v) => { remember({ files_format: v }); refresh() })
 const vsize = seg($('#vsize'), (v) => { remember({ files_size: v }); refresh() })
 const kbps = seg($('#kbps'), (v) => { remember({ mp3_quality: v }); refresh() })
+// T14.6: several links or a whole playlist: kept in the library (Clean for later) or saved as files (the old way)
+const many = seg($('#many-mode'), () => refresh())
 
 function fillQuality() {
   const mp3 = fmt.value() === 'mp3'
@@ -97,6 +105,7 @@ function playlistWanted() {
 // A whole playlist and several files are cleaned into saved files (old Naqi single()).
 function single() {
   if (state.files.length) return state.files.length === 1 ? state.files[0].path : null
+  if (state.links.length) return null
   const u = url.value.trim()
   return u && !playlistWanted() ? u : null
 }
@@ -105,6 +114,9 @@ function refresh() {
   const files = state.files.length > 0
   const link = url.value.trim()
   const one = single() !== null   // "Clean and play": nothing is saved, so no format or folder to choose
+  const listed = state.links.length > 0
+  const choice = listed || (!files && !!link && playlistWanted())   // Clean for later or Save as files
+  const forLater = choice && many.value() === 'later'
   const videos = state.files.filter((f) => f.kind === 'video').length
   const audios = state.files.length - videos
   const asMp4 = vfmt.value() === 'mp4'
@@ -117,16 +129,23 @@ function refresh() {
   }
   $('#url-clear').hidden = !link || state.busy
   $('#queue-add').hidden = files || !one || !isLink(link)   // one video link (not a whole playlist)
+  $('#links-box').hidden = !listed
+  $('#link-or').hidden = listed
+  $('#files-cta').hidden = listed
+  $('#many').hidden = !choice
+  if (choice) $('#many-note').textContent = forLater
+    ? 'Cleaned one by one in the background and kept in the library, ready to play. Nothing is saved.'
+    : `Each video is saved as ${fmt.value().toUpperCase()} into ${baseName(state.settings.folder.replace(/[\\/]+$/, '')) || 'the Save to folder'}.`
 
   const shown = {
-    fmt: !files && !one, quality: !files && !one, vfmt: videos > 0 && !one, vsize: videos > 0 && asMp4 && !one,
-    kbps: files && !one && (audios > 0 || !asMp4), hint: audios > 0 && !one, folder: !one
+    fmt: !files && !one && !forLater, quality: !files && !one && !forLater, vfmt: videos > 0 && !one, vsize: videos > 0 && asMp4 && !one,
+    kbps: files && !one && (audios > 0 || !asMp4), hint: audios > 0 && !one, folder: !one && !forLater
   }
   for (const [row, on] of Object.entries(shown)) {
     $(`[data-row="${row}"]`).hidden = !on
     $(`[data-for="${row}"]`).hidden = !on
   }
-  const hasOptions = !one && (files || !!link)   // Options only when something will be saved
+  const hasOptions = !one && !forLater && (files || !!link || listed)   // Options only when something will be saved
   $('#opt-box').hidden = !hasOptions
   if (!hasOptions) setOptions(false)
   $('#opt-sum').textContent = optionsSummary(shown)
@@ -138,12 +157,20 @@ function refresh() {
   } else if (files) {
     const mp4 = asMp4 ? videos : 0
     setButton(filesButtonText(state.files.length, state.files.length - mp4, mp4), ready)
+  } else if (listed) {
+    const n = state.links.filter((l) => !l.error).length
+    const reading = state.links.some((l) => l.loading)
+    if (forLater) setButton(n ? `Clean ${n} for later` : 'No link here can be cleaned', ready && n > 0 && !reading, '', 'library')
+    else setButton(`Save ${n} video${n === 1 ? '' : 's'}  →  ${fmt.value().toUpperCase()}`, ready && n > 0 && !reading)
+    if (reading && n) setButton('Reading the links…', false)
+  } else if (link && forLater) {
+    setButton('Clean the playlist for later', ready, '', 'library')
   } else if (link) {
     setButton(`Clean playlist  →  ${fmt.value().toUpperCase()}`, ready)
   } else {
     setButton('Paste a link or add files', false)
   }
-  if ((files || link) && !ready) setButton(state.engine.status === 'starting' ? 'Waiting for the engine…' : 'The engine is not running', false)
+  if ((files || link || listed) && !ready) setButton(state.engine.status === 'starting' ? 'Waiting for the engine…' : 'The engine is not running', false)
 }
 
 function optionsSummary(shown) {
@@ -190,14 +217,135 @@ url.addEventListener('input', () => {
   linkError('')
   refresh()
 })
-url.addEventListener('keydown', (e) => { if (e.key === 'Enter') start() })
+url.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return
+  // A link typed under a list joins the list; Enter on the empty box starts
+  if (state.links.length && isLink(url.value.trim())) return takeLinks(url.value)
+  start()
+})
 $('#whole').addEventListener('change', refresh)
 $('#paste').addEventListener('click', async () => {
-  url.value = (await window.naqi.clipboardText()).trim()
+  const text = (await window.naqi.clipboardText()).trim()
+  if (!state.busy && (linksIn(text).length > 1 || (state.links.length && linksIn(text).length))) {
+    url.focus()
+    return takeLinks(text)
+  }
+  url.value = text
   url.dispatchEvent(new Event('input'))
   url.focus()
   asked(url.value)   // pasted by hand: no need to offer it as well
 })
+
+// ---------- Several links (ROADMAP T14.6, SPEC R60) ----------
+// Pasting two links or more (or one more under a list, or one next to a link already in the box) makes a list like
+// the files list: each row gets its title and length from the engine, a playlist becomes its videos, a link that
+// cannot be cleaned says why. The button then cleans them for later (kept in the library, later.js) or saves them.
+const linksIn = (text) => (text || '').split(/\s+/).map((t) => t.trim()).filter(isLink)
+url.addEventListener('paste', (e) => {
+  if (state.busy || state.files.length) return
+  const pasted = linksIn(e.clipboardData?.getData('text'))
+  if (!pasted.length) return
+  const had = url.value.trim()
+  const whole = url.selectionStart === 0 && url.selectionEnd === url.value.length
+  const keep = isLink(had) && !whole ? [had] : []
+  if (pasted.length + keep.length < 2 && !state.links.length) return   // one link: the box as before
+  e.preventDefault()
+  takeLinks([...keep, ...pasted].join(' '))
+})
+$('#clear-links').addEventListener('click', () => { state.links = []; drawLinks(); refresh(); url.focus() })
+
+async function takeLinks(text) {
+  const fresh = linksIn(text).filter((u, i, all) => all.indexOf(u) === i && !state.links.some((l) => l.url === u))
+  url.value = ''
+  url.dispatchEvent(new Event('input'))
+  if (!fresh.length) return
+  for (const u of fresh) asked(u)   // pasted by hand: never offered from the clipboard after
+  if (!state.busy) hideJob()
+  const batch = fresh.map((u) => ({ url: u, title: '', duration: null, error: null, loading: true }))
+  state.links.push(...batch)
+  drawLinks()
+  refresh()
+  let found = null
+  try { found = (await window.naqi.linkInfo(fresh)).items } catch { /* engine not up: the links stay, titles come with the cleaning */ }
+  // The batch is put back in its place by what the engine read (a playlist becomes its videos, duplicates go)
+  const at = state.links.indexOf(batch[0])
+  const rest = state.links.filter((l) => !batch.includes(l))
+  const items = found ? found.filter((f) => !rest.some((l) => l.url === f.url)).map((f) => ({ ...f, loading: false }))
+    : batch.map((l) => ({ ...l, loading: false }))
+  state.links = at < 0 ? rest : [...rest.slice(0, at), ...items, ...rest.slice(at)]
+  // Only one left (a playlist of one, duplicates): it goes back into the box as one link
+  if (state.links.length === 1 && !state.links[0].error) { url.value = state.links[0].url; state.links = []; url.dispatchEvent(new Event('input')) }
+  drawLinks()
+  refresh()
+}
+
+const linkShort = (u) => { try { const x = new URL(u); return `${x.hostname.replace(/^www\./, '')}${x.pathname}${x.search}` } catch { return u } }
+function linkRow(l) {
+  const li = document.createElement('li')
+  li.className = 'file'
+  li.dataset.url = l.url
+  li.innerHTML = `<span class="file-glyph"></span>
+    <span class="link-text"><span class="link-title" dir="auto"></span><span class="link-url"></span></span>
+    <span class="tag num"></span>
+    <button class="btn btn-icon btn-sm" aria-label="Take this link out">${icon('close', 'icon-sm')}</button>`
+  $('button', li).addEventListener('click', () => {
+    state.links = state.links.filter((x) => x.url !== l.url)
+    if (state.links.length === 1 && !state.links[0].error) { url.value = state.links[0].url; state.links = []; url.dispatchEvent(new Event('input')) }
+    drawLinks()
+    refresh()
+  })
+  return li
+}
+function drawLinks() {
+  const box = $('#links')
+  const rows = new Map($$('.file:not(.is-leaving)', box).map((li) => [li.dataset.url, li]))
+  for (const [u, li] of rows) {
+    if (state.links.some((l) => l.url === u)) continue
+    li.classList.add('is-leaving')
+    li.addEventListener('animationend', () => li.remove(), { once: true })
+    setTimeout(() => li.remove(), 400)
+  }
+  for (const l of state.links) {
+    const li = rows.get(l.url) || linkRow(l)
+    li.dataset.bad = !!l.error
+    const glyph = l.error ? 'warning' : l.loading ? 'link' : 'video'
+    const g = $('.file-glyph', li)
+    if (g.dataset.glyph !== glyph) { g.innerHTML = icon(glyph, 'icon-sm'); g.dataset.glyph = glyph }
+    const title = $('.link-title', li)
+    if (l.loading) title.innerHTML = '<span class="link-wait" aria-label="Reading the link"></span>'
+    else title.textContent = l.error || l.title || linkShort(l.url)
+    title.title = l.error || l.title || l.url
+    $('.link-url', li).textContent = l.error && l.title ? `${l.title} · ${linkShort(l.url)}` : linkShort(l.url)
+    $('.link-url', li).title = l.url
+    const tag = $('.tag', li)
+    tag.textContent = l.error ? "CAN'T" : later.clock(l.duration) || 'LINK'
+    tag.className = `tag num${l.error ? ' tag-danger' : ''}`
+    $('button', li).disabled = state.busy
+    $('#links').append(li)
+  }
+  const n = state.links.length
+  const bad = state.links.filter((l) => l.error).length
+  $('#links-title').textContent = state.links.some((l) => l.loading) ? `${n} links · reading…`
+    : `${n} link${n === 1 ? '' : 's'}${bad ? ` · ${bad} cannot be cleaned` : ''}`
+  $('#clear-links').disabled = state.busy
+}
+
+// Clean for later: the good links go to the library's group; Home is free at once
+function cleanLater(items) {
+  const good = items.filter((l) => !l.error && l.url)
+  if (!good.length) return toast('error', 'Nothing to clean', 'None of these links can be cleaned.')
+  const r = later.add(good.map(({ url, title, duration }) => ({ url, title, duration })))
+  const skipped = items.length - good.length
+  const words = [r.there ? `${r.there} already waiting` : '', skipped ? `${skipped} cannot be cleaned` : '', r.full ? `${r.full} over the 200 limit` : '']
+    .filter(Boolean).join(', ')
+  if (r.added) toast('', `${r.added} link${r.added === 1 ? '' : 's'} cleaning for later`, `They wait in the library, each one ready to play once it is clean.${words ? ` (${words})` : ''}`)
+  else toast('', 'Already cleaning for later', words || 'These links already wait in the library.')
+  state.links = []
+  drawLinks()
+  url.value = ''
+  url.dispatchEvent(new Event('input'))
+  setTimeout(cleanAhead)
+}
 
 // ---------- A copied link (ROADMAP T10.4) ----------
 // When Naqi opens or comes back to the front with a video link on the clipboard, a toast offers to clean it; one
@@ -247,6 +395,8 @@ function cleanAndPlay(link) {
   if (pages.shown() !== 'home') pages.show('home')   // the job card is on Home; a playing item goes to the corner
   state.files = []
   drawFiles()
+  state.links = []
+  drawLinks()
   url.value = link
   url.dispatchEvent(new Event('input'))
   $('#whole').checked = false   // a video in a playlist: just that video
@@ -265,6 +415,8 @@ window.naqi.onLink((l) => {
   if (pages.shown() !== 'home') pages.show('home')   // a playing item goes to the corner
   state.files = []
   drawFiles()
+  state.links = []
+  drawLinks()
   url.value = l.url
   url.dispatchEvent(new Event('input'))
   $('#whole').checked = false   // a video in a playlist: just that video
@@ -420,8 +572,9 @@ function lockInputs(on) {
   zone.dataset.busy = on
   for (const el of [url, $('#paste'), $('#choose'), $('#add-more'), $('#clear-files'), $('#whole'), $('#change-folder')]) el.disabled = on
   if (!on) $('#whole').disabled = isPlaylistOnly(url.value)
-  for (const s of [fmt, quality, vfmt, vsize, kbps]) s.disable(on)
+  for (const s of [fmt, quality, vfmt, vsize, kbps, many]) s.disable(on)
   drawFiles()
+  drawLinks()
 }
 
 function showJob({ title, item, tag }) {
@@ -496,6 +649,28 @@ async function start() {
   if (state.busy || state.engine.status !== 'ready') return
   const out = state.settings.folder
   let spec, card
+  // T14.6: several links, or a whole playlist for later
+  if (state.links.length) {
+    if (state.links.some((l) => l.loading)) return
+    if (many.value() === 'later') return cleanLater(state.links)
+    const urls = state.links.filter((l) => !l.error).map((l) => l.url)
+    if (!urls.length) return
+    return run({ kind: 'link', urls, out, fmt: fmt.value(), quality: quality.value() },
+      { title: `Saving ${urls.length} video${urls.length === 1 ? '' : 's'}…`, item: '', tag: fmt.value() === 'mp3' ? 'AUDIO' : 'VIDEO' })
+  }
+  if (!state.files.length && isLink(url.value.trim()) && playlistWanted() && many.value() === 'later') {
+    const link = url.value.trim()
+    asked(link)
+    setButton('Reading the playlist…', false)
+    go.disabled = true
+    try {
+      const items = (await window.naqi.linkInfo([isPlaylistOnly(link) ? link : listOnly(link)])).items
+      cleanLater(items)
+    } catch (e) {
+      toast('error', 'Could not read the playlist', e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), 'Home, reading a playlist')
+    }
+    return refresh()
+  }
   const one = single()
   if (one && !isLink(one) && state.files.length === 0) { linkError('This does not look like a link. It should start with https://'); url.focus(); return }
   if (isLink(url.value.trim()) && !state.files.length) asked(url.value)   // cleaned by hand: never offered after
@@ -526,6 +701,7 @@ async function run(spec, card, taken = null) {
   if (state.busy) return
   lockInputs(true)
   if (!taken) await stopAhead()   // what you start yourself goes before the cleaning ahead (one cleaning at a time)
+  laterWait()
   setOptions(false)
   refresh()
   setButton('Cancel', true, 'cancel')
@@ -584,12 +760,14 @@ function onJob(j) {
   if (j.state === 'done' && j.kind === 'play') {
     // Cleaned and kept, nothing saved: Play and "Save as…" are in the player
     finish('done', 'Clean', j.text)
+    doneCard.cleaned(j)   // the "Done" card, when Naqi is not in front (T14.7)
     if (j.row_id) askRating(j.row_id)
     if (!state.files.length && !state.jobTaken) { url.value = ''; url.dispatchEvent(new Event('input')) }
     showDevice(j.numbers)
   } else if (j.state === 'done') {
     finish('done', j.outcome === 'partial' ? 'Partly saved' : 'Saved', `${j.text}, in ${dayFolder(j.last)}`)
-    if (j.kind === 'link') { url.value = ''; url.dispatchEvent(new Event('input')) }
+    doneCard.savedFiles(j)
+    if (j.kind === 'link') { url.value = ''; state.links = []; drawLinks(); url.dispatchEvent(new Event('input')) }
     showDevice(j.numbers)
   } else if (j.state === 'cancelled') {
     finish('cancelled', 'Cancelled', j.text)
@@ -612,14 +790,22 @@ function onPlayJob(j) {
     state.opened = true
     const force = state.forceOpen   // Up next's link: it plays where the ended item was
     state.forceOpen = false
-    if (force || player.openId() === null || player.inCorner()) playItem(j.row_id, { corner: force && player.inCorner() })
+    if (force || player.openId() === null || player.inCorner()) startPlaying(j, force)
   }
+}
+// T14.7b: it plays by itself only when Naqi is in front. Not in front (minimized, in the tray,
+// behind another window) it opens paused at the start and the "Done" card says it is ready to watch. Up next's next
+// video (force) plays on, as before.
+async function startPlaying(j, force) {
+  const front = force || await window.naqi.inFront().catch(() => true)
+  await playItem(j.row_id, { corner: force && player.inCorner(), play: front })
+  if (!front && player.openId() === j.row_id) doneCard.readyToWatch(j)
 }
 $('#play-now').addEventListener('click', () => playItem(state.playRow))
 
 // Plays a library item. The one being cleaned plays once enough is clean; one whose cleaned sound was tidied away
 // is cleaned again first (old Naqi play()).
-async function playItem(id, { corner = false } = {}) {
+async function playItem(id, { corner = false, play = true } = {}) {
   queue.hideNext()
   // The one cleaned ahead (Up next) played from the library: its cleaning becomes Home's job
   if (state.ahead?.live?.row_id === id) { queue.dropItem(id); takeAhead() }
@@ -629,7 +815,7 @@ async function playItem(id, { corner = false } = {}) {
     return toast('', 'Not ready yet', 'It starts playing by itself as soon as the first part is clean.')
   }
   try {
-    await player.open(id, live, { corner })
+    await player.open(id, live, { corner, play })
     library.select(id)
     queue.dropItem(id)   // it plays now: no need to wait for it in Up next
   } catch (e) {
@@ -666,22 +852,55 @@ function queueToast(result, title) {
 }
 window.addEventListener('naqi-queued', (e) => queueToast(e.detail.result, e.detail.title))
 
-async function cleanAhead() {
-  // Taken out of Up next while it was cleaned ahead: its cleaning stops
-  if (state.ahead && !queue.entries().some((e) => e.key === state.ahead.key)) return stopAhead()
-  if (state.busy || state.ahead || state.engine.status !== 'ready') return
+// T14.6: the links cleaned for later (later.js) come after Up next, in the same background slot
+const listOf = (a) => (a.later ? later : queue)
+function nextAhead() {
   const next = queue.first()
-  if (!next || next.held) return
-  const it = next.id !== null ? library.item(next.id) : null
-  if (next.id !== null && it?.state !== 'again') return   // ready already (or gone, or the library not read yet)
-  const a = state.ahead = { key: next.key, id: null, live: null, early: [], ended: null, yielded: false, title: it?.title || next.url, kind: it?.kind || 'video' }
+  if (next && !next.held) {
+    const it = next.id !== null ? library.item(next.id) : null
+    // Not ready yet (a link, or cleaned again on Play); ready, gone or not read yet: nothing to clean ahead
+    if (next.id === null || it?.state === 'again') {
+      return { key: next.key, later: false, title: it?.title || next.url, kind: it?.kind || 'video',
+        spec: next.id !== null ? { kind: 'play', row: next.id } : { kind: 'play', source: next.url } }
+    }
+  }
+  const l = later.first()
+  return l ? { key: l.key, later: true, title: l.title || l.url, kind: 'video', spec: { kind: 'play', source: l.url } } : null
+}
+// Why the next link for later waits (said on its row); '' when it is cleaned now or nothing holds it
+function laterWait() {
+  let why = ''
+  if (state.engine.status !== 'ready') why = 'Waits for the engine'
+  else if (state.busy) why = state.job?.kind === 'play' ? 'Waits until the video you watch is clean' : 'Waits until the cleaning on Home is done'
+  else if (state.ahead && !state.ahead.later) why = 'Waits: Up next is cleaned first'
+  later.setWait(why)
+}
+async function cleanAhead() {
+  laterWait()
+  // Taken out of Up next (or of the links for later) while it was cleaned ahead: its cleaning stops
+  if (state.ahead && !(state.ahead.later ? later.has(state.ahead.key) : queue.entries().some((e) => e.key === state.ahead.key))) return stopAhead()
+  if (state.busy || state.ahead || state.engine.status !== 'ready') return
+  const next = nextAhead()
+  if (!next) return
+  const a = state.ahead = { key: next.key, later: next.later, id: null, live: null, early: [], ended: null, yielded: false, title: next.title, kind: next.kind }
+  laterWait()
   try {
-    a.id = (await window.naqi.startJob(next.id !== null ? { kind: 'play', row: next.id } : { kind: 'play', source: next.url })).id
+    a.id = (await window.naqi.startJob(next.spec)).id
     window.dispatchEvent(new CustomEvent('naqi-ahead-job', { detail: { id: a.id } }))
     for (const j of a.early.splice(0)) onAheadJob(j)
   } catch (e) {
     if (state.ahead === a) state.ahead = null
-    queue.hold(next.key, e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
+    const why = e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+    // The card is busy with another program (T14.3) or the engine went: a link for later waits, it is not its fault
+    // It is tried again in a few seconds (a cleaning that is still ending, the card freed by the other program)
+    if (a.later && /busy|not ready|another cleaning/i.test(why)) {
+      later.setWait(/another cleaning/i.test(why) ? 'Waits for the cleaning that is ending' : why.length < 90 ? why : 'Waits: the graphics card is busy')
+      clearTimeout(state.laterRetry)
+      state.laterRetry = setTimeout(cleanAhead, 5000)
+      return
+    }
+    listOf(a).hold(next.key, why)
+    setTimeout(cleanAhead)
   }
 }
 function onAheadJob(j) {
@@ -689,13 +908,16 @@ function onAheadJob(j) {
   if (!a || j.kind !== 'play') return
   if (a.id === null) { a.early.push(j); return }
   if (j.id !== a.id) return
-  if (j.row_id) queue.setId(a.key, j.row_id)
+  const list = listOf(a)
+  if (j.row_id) list.setId(a.key, j.row_id)
   if (j.title) a.title = j.title
-  if (j.state === 'running') { a.live = j; queue.progress(a.key, j.frac); return }
+  if (j.state === 'running') { a.live = j; if (a.later) later.progress(a.key, j.frac, j.title); else queue.progress(a.key, j.frac); return }
   state.ahead = null
-  queue.progress(a.key, null)
-  if (j.state === 'error' || (j.state === 'cancelled' && !a.yielded)) queue.hold(a.key, j.state === 'error' ? j.text : 'Its cleaning ahead was cancelled.')
-  else if (j.state === 'cancelled') queue.reset(a.key)   // made way: a link's row went with it, it cleans again after
+  list.progress(a.key, null)
+  if (j.state === 'error' || (j.state === 'cancelled' && !a.yielded)) list.hold(a.key, j.state === 'error' ? j.text : 'Its cleaning ahead was cancelled.')
+  else if (j.state === 'cancelled') list.reset(a.key)   // made way: a link's row went with it, it cleans again after
+  else if (a.later) { later.done(a.key); doneCard.laterReady(j.row_id, j.title || a.title) }   // clean: it joins the library as an ordinary row
+  if (a.later && !later.first()) doneCard.laterEnded()   // the whole group is clean: one "Done" card for it (T14.7)
   a.ended?.()
   setTimeout(cleanAhead)
 }
@@ -715,8 +937,22 @@ async function stopAhead() {
 function takeAhead() {
   const a = state.ahead
   state.ahead = null
-  queue.progress(a.key, null)
+  if (a.later) later.drop(a.key)   // played now: it is Home's job from here, and in the library once clean
+  else queue.progress(a.key, null)
   run(null, { title: a.kind === 'audio' ? 'Cleaning your sound…' : 'Cleaning your video…', item: a.title, tag: a.kind === 'audio' ? 'AUDIO' : 'VIDEO' }, a)
+}
+
+// The self-test (NAQI_SELFTEST=later) adds links for later while Home is busy; nothing else sends this
+window.addEventListener('naqi-test-later', (e) => { later.add(e.detail || []); setTimeout(cleanAhead) })
+
+// A link waiting for later, clicked: it is cleaned and played now (it leaves the group)
+function playLater(e) {
+  if (state.busy) return toast('error', 'Naqi is busy cleaning', 'It stays in the list and is cleaned in its turn; or cancel the cleaning on Home.')
+  if (state.engine.status !== 'ready') return toast('error', 'The engine is not ready yet', 'Try again in a moment.')
+  later.drop(e.key)
+  asked(e.url)
+  if (pages.shown() !== 'home') pages.show('home')   // the job card is on Home; a playing item goes to the corner
+  run({ kind: 'play', source: e.url }, { title: 'Cleaning your video…', item: e.title || e.url, tag: 'VIDEO' })
 }
 
 // Its turn: it leaves Up next and plays where the last one was (the player or the corner)
@@ -816,7 +1052,8 @@ function showEngine(s) {
   refresh()
   if (s.status === 'ready' && document.hasFocus()) offerCopiedLink()   // Naqi just opened (or the engine is back)
   if (s.status === 'ready') setTimeout(cleanAhead)
-  else if (state.ahead) state.ahead = null   // its job went with the engine
+  else if (state.ahead) { if (state.ahead.later) later.reset(state.ahead.key); state.ahead = null }   // its job went with the engine
+  laterWait()
 }
 $('#engine-restart').addEventListener('click', () => window.naqi.restartEngine())
 window.naqi.onEngineStatus(showEngine)
@@ -884,6 +1121,8 @@ async function init() {
   player.setTheater(state.settings.theater === '1')
   player.setSteady(state.settings.steady === '1')
   player.setMarks(state.settings.marks !== '0')
+  many.set(null, 'later')
+  later.setupLater({ saved: state.settings.later, save: (v) => remember({ later: v }), changed: () => setTimeout(cleanAhead), cleanNow: playLater })
   queue.setupQueue({ saved: state.settings.queue, save: (v) => remember({ queue: v }), play: playQueued, changed: () => setTimeout(cleanAhead) })
   showEngine(await window.naqi.engineStatus())
   library.load()

@@ -24,6 +24,7 @@ import threading
 import time
 
 import files
+import gpu_busy
 import history
 
 MP4_AUDIO_KBPS = 192      # audio bitrate of a cleaned MP4 (old Naqi)
@@ -34,6 +35,15 @@ _ids = itertools.count(1)
 
 class Busy(Exception):
     pass
+
+
+class CardBusy(Exception):
+    """Another program holds most of the graphics card's memory (T14.3): the message says so in plain words."""
+
+
+def _said(ex):
+    """An error in plain words: the card running out of memory is said as such (T14.3)."""
+    return gpu_busy.busy_text() if gpu_busy.out_of_memory(ex) else str(ex)
 
 
 class Jobs:
@@ -54,6 +64,13 @@ class Jobs:
         sound was tidied away, cleaned again into the same row). Returns the new job. Raises ValueError for a bad
         spec, Busy while another job runs."""
         kind = spec.get("kind")
+        if kind == "link" and spec.get("urls") is not None:   # several links saved as files (T14.6)
+            urls = spec["urls"]
+            if not isinstance(urls, list) or not urls or len(urls) > 200:
+                raise ValueError("urls must be a list of 1 to 200 links")
+            if not all(isinstance(u, str) and files.is_link(u.strip()) for u in urls):
+                raise ValueError("This does not look like a link. It should start with https://")
+            spec = dict(spec, url=urls[0])
         if kind == "play" and spec.get("row") is not None:
             r = history.get_row(int(spec["row"]))
             if not r:
@@ -74,6 +91,10 @@ class Jobs:
                 raise ValueError(f"File not found: {src}")
         if kind == "link" and not files.is_link(str(spec["url"]).strip()):
             raise ValueError("This does not look like a link. It should start with https://")
+        if not (self.job and self.job["state"] == "running"):
+            busy = gpu_busy.check()   # T14.3: no room on the card, said before anything is downloaded or made
+            if busy:
+                raise CardBusy(busy)
         with self._lock:
             if self.job and self.job["state"] == "running":
                 raise Busy("Another cleaning is still running.")
@@ -164,7 +185,7 @@ class Jobs:
             if cancelled():   # speech_only.Cancelled, or an error caused by stopping
                 self._update(job_id, force=True, state="cancelled", text="Cancelled.")
             else:
-                self._update(job_id, force=True, state="error", text=str(ex) or type(ex).__name__)
+                self._update(job_id, force=True, state="error", text=_said(ex) or type(ex).__name__)
 
     def _played(self, row_id):
         if self.on_play:
@@ -200,6 +221,8 @@ class Jobs:
             os.makedirs(out, exist_ok=True)
             if spec["kind"] == "files":
                 outcome, message = _clean_files(spec, out, progress, saved, failed, self.cancel.is_set)
+            elif spec.get("urls"):
+                outcome, message = _clean_links(spec, out, progress, saved, self.cancel.is_set)
             else:
                 outcome, message = _clean_link(spec, out, progress, saved, self.cancel.is_set)
             if self.cancel.is_set():
@@ -213,7 +236,8 @@ class Jobs:
                              text="Cancelled. Files that were already finished were kept.")
             else:
                 import downloads
-                text = downloads.link_error(str(ex)) if spec["kind"] == "link" else str(ex)
+                text = (_said(ex) if gpu_busy.out_of_memory(ex) else
+                        downloads.link_error(str(ex)) if spec["kind"] == "link" else str(ex))
                 self._update(job_id, force=True, state="error", outcome="error", text=text or type(ex).__name__)
         finally:
             try:
@@ -304,7 +328,8 @@ class Jobs:
             if cancelled():
                 self._update(job_id, force=True, state="cancelled", text="Cancelled.")
             else:
-                self._update(job_id, force=True, state="error", text=downloads.link_error(str(ex)) or type(ex).__name__)
+                text = _said(ex) if gpu_busy.out_of_memory(ex) else downloads.link_error(str(ex))
+                self._update(job_id, force=True, state="error", text=text or type(ex).__name__)
         finally:
             try:
                 history.clean_history()
@@ -339,7 +364,7 @@ def _clean_files(spec, out, progress, saved, failed_now, cancelled):
         except Exception as ex:
             if cancelled():
                 raise
-            failed.append(f"{name}: {ex}")
+            failed.append(f"{name}: {_said(ex)}")
             failed_now(list(failed))
     if not failed:
         return "done", os.path.basename(last) if n == 1 else f"{n} files"
@@ -364,6 +389,39 @@ def _clean_link(spec, out, progress, saved, cancelled):
         if outcome != "error" or cancelled() or not downloads.site_changed(error) or not ytdlp_update.fresh():
             return outcome, message
     return _clean_link_once(spec, out, progress, saved, cancelled)[0]
+
+
+def _clean_links(spec, out, progress, saved, cancelled):
+    """Several links (Home, T14.6 "Save as files"): each one as _clean_link, one after the other into the day folder;
+    a link that fails is counted and the next one goes on. Returns (outcome, message)."""
+    import downloads
+    urls = [u.strip() for u in spec["urls"]]
+    n, ok, failed = len(urls), 0, []
+    for i, url in enumerate(urls):
+        if cancelled():
+            break
+
+        def part(frac, text, i=i):
+            progress((i + frac) / n, f"Link {i + 1} of {n}: {text}")
+
+        try:
+            outcome, message = _clean_link(dict(spec, url=url, urls=None, playlist=False), out, part, saved, cancelled)
+        except Exception as ex:
+            if cancelled():
+                raise
+            outcome, message = "error", downloads.link_error(str(ex))
+        if outcome == "error":
+            failed.append(message)
+        else:
+            ok += 1
+    if cancelled():
+        raise RuntimeError("cancelled")
+    if not ok:
+        return "error", failed[-1] if failed else "Download failed."
+    msg = f"{ok} of {n} videos"
+    if failed:
+        return "partial", msg + f". {len(failed)} could not be saved: {failed[-1]}"
+    return "done", msg
 
 
 def _clean_link_once(spec, out, progress, saved, cancelled):

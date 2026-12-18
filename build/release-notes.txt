@@ -1,0 +1,7 @@
+Only one Naqi runs at a time: opening it again brings the open one to the front.
+When other programs fill the graphics card, Naqi says which ones before cleaning instead of failing.
+Health check in Settings: one button checks yt-dlp, ffmpeg, the graphics card, the models and free space.
+New Saved files page: every MP3 and MP4 you saved, by day, with Open and Show in folder.
+Clean for later: paste several links on Home and they are cleaned one by one into the library.
+A small "Done" card in the corner of the screen when a cleaning or a save ends while Naqi is in the background.
+A video no longer starts playing by itself while you are in another window: it waits, ready, for Play.

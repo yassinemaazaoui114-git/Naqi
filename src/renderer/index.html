@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="./player.css" />
     <link rel="stylesheet" href="./report.css" />
     <link rel="stylesheet" href="./settings.css" />
+    <link rel="stylesheet" href="./saved.css" />
     <link rel="stylesheet" href="./launch.css" />
     <link rel="stylesheet" href="./update.css" />
   </head>
@@ -34,6 +35,7 @@
       <!-- One block with the gap between them: going for one of them never opens the library -->
       <div class="rail-end" data-no-peek>
         <button class="btn btn-icon" id="rail-report" aria-label="Report a slip" data-tip="Report a slip"><i data-icon="flag"></i></button>
+        <button class="btn btn-icon" id="rail-saved" aria-label="Saved files" data-tip="Saved files"><i data-icon="save"></i></button>
         <button class="btn btn-icon" id="rail-settings" aria-label="Settings" data-tip="Settings"><i data-icon="gear"></i></button>
       </div>
     </nav>
@@ -94,6 +96,14 @@
         </div>
         <button class="btn-link lib-filter-clear" id="lib-filter-clear" tabindex="-1" hidden>Clear filters</button>
       </div></div>
+      <!-- T14.6: links cleaned one by one in the background; each joins the list below once clean (later.js) -->
+      <section class="later" id="later" aria-labelledby="later-sum-text" hidden>
+        <div class="later-head">
+          <span class="later-sum" id="later-sum"><i data-icon="wave" class="icon-sm"></i><span id="later-sum-text"></span></span>
+          <button class="btn-link later-stop" id="later-stop">Stop all</button>
+        </div>
+        <ul class="later-list" id="later-list" aria-label="Cleaning for later"></ul>
+      </section>
       <div class="empty lib-empty" id="lib-empty" hidden>
         <!-- Naqi's own sign: voices stay (green), the music is gone (faint purple) -->
         <span class="wave empty-wave" aria-hidden="true"><i style="--h:.45"></i><i style="--h:.8"></i><i class="is-music" style="--h:.15"></i><i style="--h:1"></i><i style="--h:.6"></i><i class="is-music" style="--h:.15"></i><i class="is-music" style="--h:.15"></i><i style="--h:.7"></i><i style="--h:.35"></i></span>
@@ -115,6 +125,7 @@
       </div></div>
       <div class="side-foot">
         <button class="btn btn-quiet side-report" id="open-report"><i data-icon="flag"></i>Report a slip</button>
+        <button class="btn btn-icon side-saved" id="open-saved" aria-label="Saved files" data-tip="Saved files"><i data-icon="save"></i></button>
         <button class="btn btn-icon side-gear" id="open-settings" aria-label="Settings" data-tip="Settings"><i data-icon="gear"></i></button>
       </div>
     </aside>
@@ -148,15 +159,23 @@
           <label class="section-label" for="url">Video link</label>
           <div class="field" id="url-field">
             <i data-icon="link"></i>
-            <input id="url" data-autofocus placeholder="https://www.youtube.com/watch?v=…  (YouTube, TikTok, Facebook…)" spellcheck="false" autocomplete="off" />
+            <input id="url" data-autofocus placeholder="Paste a link, several links, or a playlist  (YouTube, TikTok, Facebook…)" spellcheck="false" autocomplete="off" />
             <button class="btn btn-icon btn-sm" id="url-clear" aria-label="Clear the link" data-tip="Clear" hidden><i data-icon="close" class="icon-sm"></i></button>
             <button class="btn btn-ghost btn-sm" id="paste" data-tip="Ctrl+V"><i data-icon="paste" class="icon-sm"></i>Paste</button>
           </div>
           <p class="field-help" id="url-help" hidden></p>
           <label class="check" id="whole-row" hidden><input type="checkbox" id="whole" /> Clean the whole playlist</label>
           <button class="btn btn-quiet btn-sm queue-add" id="queue-add" hidden><i data-icon="queue" class="icon-sm"></i>Add to Up next</button>
-          <div class="or" aria-hidden="true"><span>or</span></div>
-          <div class="zone-files-cta">
+          <!-- T14.6: several links (or a playlist's videos) wait here; each row its title and length, or why it cannot be cleaned -->
+          <div class="links-box" id="links-box" hidden>
+            <div class="files-head">
+              <p class="section-label" id="links-title"></p>
+              <button class="btn btn-link" id="clear-links">Clear</button>
+            </div>
+            <ul class="files links" id="links"></ul>
+          </div>
+          <div class="or" id="link-or" aria-hidden="true"><span>or</span></div>
+          <div class="zone-files-cta" id="files-cta">
             <span class="drop-badge"><i data-icon="upload" class="icon-lg"></i></span>
             <div>
               <p class="body"><b>Drop audio or video files here</b></p>
@@ -178,6 +197,12 @@
           <p class="meta files-foot">Drop more files here, or add them with Add more.</p>
         </div>
       </section>
+
+      <!-- T14.6: several links or a whole playlist: kept in the library (cleaned in the background) or saved as files -->
+      <div class="many" id="many" hidden>
+        <div class="seg" id="many-mode"><button data-value="later"><i data-icon="library" class="icon-sm"></i>Clean for later</button><button data-value="save"><i data-icon="save" class="icon-sm"></i>Save as files</button></div>
+        <p class="meta" id="many-note"></p>
+      </div>
 
       <!-- Options: hidden until opened; only the ones that apply to what waits -->
       <div class="opt" id="opt-box" hidden>
@@ -589,6 +614,16 @@
         <p class="set-note" id="device-note" aria-live="polite">Changing it starts the engine again (about 10 s). What is playing stops.</p>
       </section>
 
+      <!-- Health check (T14.4, health.js): the parts Naqi needs, ticked one by one -->
+      <section class="card set-group" aria-labelledby="set-health">
+        <div class="h-head">
+          <div><h2 class="set-title" id="set-health">Health check</h2><p class="meta">Checks the parts Naqi needs to open links and clean, and says in plain words what to do when one is wrong.</p></div>
+          <button class="btn btn-primary btn-sm" id="health-check"><i data-icon="done" class="icon-sm"></i><span>Check now</span></button>
+        </div>
+        <ul class="h-list" id="health-list"></ul>
+        <div class="h-end" id="health-end" aria-live="polite"></div>
+      </section>
+
       <section class="card set-group" aria-labelledby="set-close">
         <h2 class="set-title" id="set-close">When you close Naqi</h2>
         <div class="set-rows">
@@ -599,6 +634,10 @@
           <div class="set-row">
             <div><p class="set-name" id="set-login-name">Start with Windows</p><p class="meta" id="set-login-text">Naqi starts hidden in the tray when you sign in, so it is ready when you need it.</p></div>
             <label class="switch"><input type="checkbox" id="set-login" aria-labelledby="set-login-name" /></label>
+          </div>
+          <div class="set-row">
+            <div><p class="set-name" id="set-sound-name">Sound with the done card</p><p class="meta">When a cleaning or a save ends while Naqi is hidden, minimized or behind other windows, a small card says so in the corner of the screen. This plays a soft sound with it.</p></div>
+            <label class="switch"><input type="checkbox" id="set-sound" aria-labelledby="set-sound-name" /></label>
           </div>
         </div>
       </section>
@@ -638,6 +677,27 @@
           <div><p class="set-name">Cannot drag it?</p><p class="meta">Copy it, right-click the bookmarks bar, choose Add page, name it Clean in Naqi and paste it as the address (URL).</p></div>
           <button class="btn btn-quiet btn-sm" id="share-copy"><i data-icon="copy" class="icon-sm"></i><span>Copy</span></button>
         </div>
+      </section>
+    </main>
+
+    <!-- T14.5: every MP3 / MP4 saved from Naqi, by day folder (saved.js) -->
+    <main class="settings saved-page" id="saved" hidden aria-labelledby="saved-title">
+      <div class="report-head">
+        <button class="btn btn-icon" id="saved-back" data-autofocus aria-label="Back" data-tip="Back"><i data-icon="back"></i></button>
+        <div>
+          <h1 class="page-title" id="saved-title">Saved files</h1>
+          <p class="meta report-sub" id="saved-sub">Everything you saved from Naqi.</p>
+        </div>
+      </div>
+      <div class="saved-tools" id="saved-tools" hidden>
+        <div class="seg" id="saved-kind" aria-label="Kind"><button data-value="all">All</button><button data-value="MP4">MP4</button><button data-value="MP3">MP3</button></div>
+        <p class="meta num" id="saved-count" aria-live="polite"></p>
+      </div>
+      <div class="saved-list" id="saved-list"></div>
+      <section class="card empty saved-empty" id="saved-empty" hidden>
+        <i data-icon="save"></i>
+        <p class="card-title">No saved files yet</p>
+        <p class="meta">Save a video as MP3 or MP4 from the player, and it is listed here.</p>
       </section>
     </main>
     </div>

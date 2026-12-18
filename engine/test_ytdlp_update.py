@@ -66,8 +66,8 @@ try:
     checked = json.load(open(yu.STATE))["checked"]
     check("check time kept", time.time() - checked < 60)
     t = time.perf_counter()
-    yu.daily(idle=lambda: True)
-    check("second daily check the same day asks nothing", time.perf_counter() - t < 0.5 and yu.version() == "2000.01.01")
+    yu.daily(idle=lambda: False)
+    check("the hourly call the same day asks nothing, waits while a job runs", time.perf_counter() - t < 0.5 and yu.version() == "2000.01.01")
     check("a site-changed failure then uses the downloaded copy", yu.fresh() and yu.version() == latest and under_dir(),
           downloads.yt_dlp.__file__)
     check("downloads.py uses it too", downloads.yt_dlp.version.__version__ == latest
@@ -79,9 +79,14 @@ try:
 
     # A copy downloaded before the solver came with it: the next start adds it and loads it again
     shutil.rmtree(os.path.join(yu.DIR, latest, "yt_dlp_ejs"))
+    for name in [n for n in sys.modules if n.split(".")[0] == "yt_dlp_ejs"]:
+        del sys.modules[name]
+    yu.daily(idle=lambda: False)
+    check("a copy without its solver gets it while a job runs, not loaded yet",
+          os.path.isdir(os.path.join(yu.DIR, latest, "yt_dlp_ejs")) and "yt_dlp_ejs" not in sys.modules)
     yu.daily(idle=lambda: True)
     import yt_dlp_ejs
-    check("a copy without its solver gets it at the next start, used at once",
+    check("the next hourly call with nothing running loads it",
           os.path.isdir(os.path.join(yu.DIR, latest, "yt_dlp_ejs")) and yu.version() == latest
           and os.path.normcase(sys.modules["yt_dlp_ejs"].__file__).startswith(os.path.normcase(yu.DIR)), sys.modules["yt_dlp_ejs"].__file__)
 

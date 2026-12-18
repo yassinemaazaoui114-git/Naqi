@@ -17,6 +17,8 @@ const P = {
   // The Naqi sign: a music note with a line through it (music gone, the rest stays)
   'music-off': '<path d="M9 17.5V8m0-1.5V6.5l10-2v9"/><circle cx="6.5" cy="17.5" r="2.5"/><path d="M4 4l16 16"/>',
   wave: '<path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/>',
+  // Open a file in its Windows app (Saved files, T14.5): an arrow leaving a box
+  open: '<path d="M13.5 4.5h6v6"/><path d="M19.5 4.5 11 13"/><path d="M17.5 13.5v4a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2h4"/>',
   folder: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
   save: '<path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5"/><path d="M5 19.5h14"/>',
   back: '<path d="M15 5.5 8.5 12l6.5 6.5"/>',

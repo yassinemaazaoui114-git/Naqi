@@ -141,6 +141,55 @@
 .share-steps { margin: 0; padding-left: 1.3em; display: grid; gap: var(--s1); font-size: var(--text-sm); color: var(--muted); }
 .share-steps b { color: var(--text); font-weight: 600; }
 
+/* ---------- Health check (T14.4): six rows that tick one by one, a problem opens under its row ---------- */
+.h-head { display: flex; align-items: flex-start; gap: var(--s3); }
+.h-head > div { flex: 1; min-width: 0; }
+.h-head .meta { margin: 2px 0 0; max-width: 520px; }
+.h-head .btn { flex: none; }
+.h-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.h-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: start; gap: var(--s3); padding-block: var(--s3) 10px; }
+.h-row + .h-row { border-top: 1px solid var(--border); }
+.h-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--r-md); background: var(--sunken); color: var(--muted); transition: color var(--t-normal) ease; }
+.h-row[data-s='run'] .h-icon { color: var(--clean); }
+.h-text { min-width: 0; }
+.h-name { margin: 0; font-weight: 600; }
+.h-tool { font-weight: 400; color: var(--muted); font-size: var(--text-sm); }
+.h-say { margin: 1px 0 0; font-size: var(--text-sm); color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.h-row[data-s='wait'] .h-say { color: var(--faint); }
+.h-state { display: grid; margin-top: 6px; }
+.h-mark { display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--r-full); }
+.h-mark[data-s='wait'] { border: 1.5px dashed var(--border-strong); }
+.h-mark[data-s='run'] { border: 2px solid var(--border); border-top-color: var(--clean); animation: h-spin 0.8s linear infinite; }
+.h-mark[data-s='ok'] { background: var(--clean); color: var(--primary-text); }
+.h-mark[data-s='warn'] { background: var(--warn); color: var(--surface); }
+.h-mark[data-s='bad'] { background: var(--danger); color: var(--surface); }
+.h-mark .icon { width: 14px; height: 14px; stroke-width: 2.6; }
+.h-mark b { font-size: 13px; line-height: 1; }
+.h-mark:is([data-s='ok'], [data-s='warn'], [data-s='bad']) > * { animation: pop var(--t-normal) var(--ease-out); }
+@keyframes h-spin { to { transform: rotate(360deg); } }
+.h-fix { display: grid; gap: var(--s2); margin-top: var(--s2); padding: 10px var(--s3); border-radius: var(--r-md); font-size: 13px; animation: h-open var(--t-slow) var(--ease-out) both; }
+.h-fix[data-s='warn'] { background: var(--warn-soft); }
+.h-fix[data-s='bad'] { background: var(--danger-soft); }
+.h-fix p { margin: 0; }
+.h-fix b { font-weight: 600; }
+.h-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.h-note { color: var(--danger); }
+.h-note:empty { display: none; }
+@keyframes h-open { from { opacity: 0; transform: translateY(-4px); } }
+.h-end { display: flex; align-items: center; gap: 10px; border-radius: var(--r-md); font-size: 13px; }
+.h-end:empty { display: none; }
+.h-end[data-s] :is(.grow) { flex: 1; min-width: 0; }
+.h-end:is([data-s='ok'], [data-s='bad']) { padding: var(--s2) var(--s2) var(--s2) var(--s3); animation: h-open var(--t-slow) var(--ease-out) both; }
+.h-end[data-s='ok'] { background: var(--clean-soft); }
+.h-end[data-s='ok'] > .icon { color: var(--clean); }
+.h-end[data-s='bad'] { background: var(--danger-soft); }
+.h-end[data-s='bad'] > .icon { color: var(--danger); }
+.h-end b { font-weight: 600; }
+.h-when { margin: 0; font-size: var(--text-sm); color: var(--muted); }
+/* "Keep fewer": the Cleaned sounds kept group is brought into view and lit for a moment */
+.set-group.is-pointed { animation: pointed 1.4s ease; }
+@keyframes pointed { 25%, 60% { box-shadow: 0 0 0 3px var(--clean); } }
+
 /* ---------- The gear at the foot of the library ---------- */
 .side-foot { display: flex; align-items: center; gap: var(--s1); margin-top: auto; }
 .side-foot .side-report { flex: 1; margin-top: 0; }
@@ -154,6 +203,7 @@
   .set-row .seg, .set-folder, #share-copy { justify-self: start; }
   .look { gap: var(--s2); }
   .share { grid-template-columns: 1fr; }
+  .h-head { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) {
   .keep-bars i, .look-wave i { transition: none; }
@@ -162,4 +212,7 @@
   .share-ghost, .share-chip { transition: opacity var(--t-normal) ease; }
   .share-chip:hover, .share-ghost { transform: none; }
   .share[data-drag='on'] .share-slot, .share-chip.is-said { animation: none; }
+  .h-mark[data-s='run'] { animation-duration: 2.4s; }
+  .h-fix, .h-end, .h-mark > *, .set-group.is-pointed { animation: none; }
+  .set-group.is-pointed { box-shadow: 0 0 0 3px var(--clean); }
 }

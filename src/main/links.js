@@ -6,7 +6,6 @@ import { app } from 'electron'
 // The installed app registers naqi:// itself (and its installer does). Dev mode registers only with NAQI_LINKS=dev
 // (Windows then starts this dev Electron with --dev-links and the built out/ files), so npm start never takes the
 // link type from the installed Naqi by accident.
-export const devLinks = !app.isPackaged && (process.env.NAQI_LINKS === 'dev' || process.argv.includes('--dev-links'))
 
 export function registerLinks() {
   if (app.isPackaged) app.setAsDefaultProtocolClient('naqi')

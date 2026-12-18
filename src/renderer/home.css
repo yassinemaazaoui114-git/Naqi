@@ -378,3 +378,49 @@ body[data-instant], body[data-instant] :is(.side, .rail, .watch) { transition: n
 .empty-wave { height: 34px; margin-bottom: var(--s2); }
 .empty-wave i { width: 4px; }
 .empty-wave i.is-music { transform: scaleY(0.15); }
+
+/* ---------- Clean for later (T14.6, SPEC R60) ---------- */
+/* Home: several links pasted become rows like the files list; the choice under them says what happens */
+.links-box { display: grid; gap: var(--s2); margin-top: var(--s2); animation: swap-in var(--t-normal) var(--ease-out) both; }
+.links-box[hidden] { display: none; }
+.links { max-height: min(320px, 40vh); overflow: hidden auto; overscroll-behavior: contain; }
+.link-text { min-width: 0; display: grid; }
+.link-title, .link-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link-url { font-size: var(--text-sm); color: var(--faint); }
+.file[data-bad='true'] .link-title { color: var(--danger); }
+.file[data-bad='true'] .file-glyph { background: var(--danger-soft); color: var(--danger); }
+.link-wait { display: block; width: 55%; height: 10px; margin: 4px 0; border-radius: 5px;
+  background: linear-gradient(90deg, var(--sunken), var(--hover), var(--sunken)) 0 0 / 200% 100%; animation: sheen 1.2s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .link-wait { animation: none; } }
+.many { display: flex; align-items: center; gap: var(--s3) var(--s4); flex-wrap: wrap; animation: swap-in var(--t-normal) var(--ease-out) both; }
+.many[hidden] { display: none; }
+.many .meta { flex: 1; min-width: 220px; }
+
+/* Library: the group above the list; its rows are the library's own rows with a waiting, cleaning or error state */
+.later { display: grid; gap: 2px; }
+.later[hidden] { display: none; }
+.later-head { display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s2) 0 var(--s3); }
+.later-sum { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm); font-weight: 600; color: var(--muted); }
+.later-sum[data-state='cleaning'] { color: var(--clean); }
+.later-sum[data-state='hold'] { color: var(--warn); }
+.later-stop { margin-left: auto; font-size: var(--text-sm); }
+.later-list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; max-height: max(150px, 26vh); overflow: hidden auto; overscroll-behavior: contain; }
+.later-list > li { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; }
+.later-list > li.is-new { animation: row-in var(--t-slow) var(--ease-out) both; }
+.later-list > li.is-leaving { animation: row-out var(--t-normal) var(--ease-out) both; pointer-events: none; }
+.later-row { grid-template-columns: auto 1fr; }
+.later-row[data-state='wait'] .lib-thumb, .later-row[data-state='hold'] .lib-thumb { background: transparent; color: var(--faint); box-shadow: inset 0 0 0 1px var(--border-strong); }
+.later-row[data-state='error'] .lib-thumb { background: var(--danger-soft); color: var(--danger); }
+.later-row[data-state='cleaning'] .lib-thumb { background: var(--brand-soft); color: var(--brand); }
+.lib-meta[data-state='wait'] { color: var(--faint); }
+.lib-meta[data-state='hold'] { color: var(--warn); }
+.lib-meta[data-state='error'] { color: var(--danger); }
+.later-retry { font-size: var(--text-sm); color: var(--danger); margin-right: var(--s1); }
+.later-retry[hidden] { display: none; }
+.later-x { color: var(--muted); opacity: 0; transition: opacity var(--t-fast) ease; }
+.later-list > li:hover .later-x, .later-x:focus-visible, .later-list > li[data-error='true'] .later-x { opacity: 1; }
+.later-x::after { left: auto; right: calc(100% + 6px); bottom: auto; top: 50%; transform: translate(4px, -50%) scale(0.97); transform-origin: right center; }
+.later-x:is(:hover, :focus-visible)::after { transform: translate(0, -50%); }
+.later .lib-progress[hidden] { display: none; }
+/* The group holds what is coming: the empty-library message waits until it is gone */
+.side[data-later='true'] #lib-empty { display: none; }

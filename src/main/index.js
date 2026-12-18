@@ -4,7 +4,9 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'no
 import { dirname, join, normalize } from 'node:path'
 import { details, remember } from './details'
 import { Engine } from './engine'
-import { devLinks, linkIn, parseLink, registerLinks } from './links'
+import { linkIn, parseLink, registerLinks } from './links'
+import { setupNotice } from './notice'
+import { holdLock, onSecondStart, releaseLock } from './lock'
 import { applyLogin, setupTray, startHidden } from './tray'
 import * as update from './update'
 import { Web } from './web'
@@ -60,10 +62,10 @@ function setTheme(mode) {
 // The Settings page (T11.2) shares folder and mp3_quality with Home, and adds keep_days / keep_gb (how long and how
 // much cleaned sound is kept, default 14 / 5) and device ('gpu' | 'cpu'). T11.4 adds tray ('on' | 'off', closing hides
 // to the tray unless 'off'), login ('on' = start with Windows) and tray_told (the first hide's balloon was shown).
-// queue: Up next (T13.8, a JSON list of library items and links).
+// queue: Up next (T13.8, a JSON list of library items and links). done_sound: 'off' = the "Done" card (T14.7) is silent.
 const settingsFile = () => join(app.getPath('userData'), 'settings.json')
 const SETTINGS = ['folder', 'format', 'mp3_quality', 'mp4_quality', 'files_format', 'files_size', 'files_folder', 'volume', 'theater', 'steady', 'marks', 'clip_asked', 'sidebar',
-  'keep_days', 'keep_gb', 'device', 'tray', 'login', 'tray_told', 'queue']
+  'keep_days', 'keep_gb', 'device', 'tray', 'login', 'tray_told', 'queue', 'health_last', 'later', 'done_sound']
 function readSaved() {
   try { return JSON.parse(readFileSync(settingsFile(), 'utf8')) } catch { return {} /* first start */ }
 }
@@ -112,6 +114,15 @@ function showInFolder(path) {
   const folder = p && existsSync(dirname(p)) ? dirname(p) : loadSettings().folder
   mkdirSync(folder, { recursive: true })
   return shell.openPath(folder)
+}
+
+// Open a saved MP3 / MP4 in its Windows app (Saved files T14.5, the "Done" card T14.7): only one Naqi saved that is there
+async function openSaved(path) {
+  const p = String(path || '')
+  if (!/\.(mp3|mp4)$/i.test(p) || !(await engine.call('/saved/check', { path: p })).ok) throw new Error('This file is not there any more.')
+  const err = await shell.openPath(p)
+  if (err) throw new Error(err)
+  return true
 }
 
 // Run a command and return its first output line, or null when it is missing.
@@ -184,12 +195,14 @@ function createWindow() {
   return win
 }
 
-// The installed app runs once: opening it again (shortcut, Start, a naqi:// link) brings back the window, also from
-// the tray. Dev mode skips it, so npm start and the self-tests still run next to an installed Naqi; only dev links
-// (NAQI_LINKS=dev, T11.5) run once too, so a naqi:// link reaches the dev Naqi that is open.
-if ((app.isPackaged || devLinks) && !app.requestSingleInstanceLock()) app.exit(0)
+// Only one Naqi at a time (T14.2, lock.js): opening the installed Naqi again or a naqi:// link brings back the
+// running window (also from the tray); a dev start, a self-test or another copy makes the running Naqi quit first.
+// Nothing (engine included) starts before this Naqi holds the lock.
+const locked = holdLock()
+locked.then((ok) => { if (!ok) app.exit(0) })
 
-app.whenReady().then(async () => {
+app.whenReady().then(() => locked).then(async (ok) => {
+  if (!ok) return
   loadTheme()
   ipcMain.handle('theme-get', () => nativeTheme.themeSource)
   ipcMain.handle('theme-set', (_event, mode) => setTheme(mode))
@@ -207,6 +220,9 @@ app.whenReady().then(async () => {
       action === 'quality' ? { height: Number(height) || null } : {}))
   protocol.handle('naqi-media', (request) => engine.media(request))
   ipcMain.handle('library', () => engine.call('/library'))
+  // Saved files (T14.5): the list, and Open (only a saved MP3 / MP4 that is there, in Windows' own app for it)
+  ipcMain.handle('saved-files', () => engine.call('/saved'))
+  ipcMain.handle('saved-open', (_event, path) => openSaved(path))
   ipcMain.handle('library-remove', (_event, id) => engine.call(`/library/${Number(id)}/remove`, {}))
   // Save goes into the same "Save to" folder as Home's saves (a day folder is made inside it)
   ipcMain.handle('save-start', (_event, id, spec) =>
@@ -230,6 +246,9 @@ app.whenReady().then(async () => {
     engine.reload()
     return device
   })
+  // Health check (T14.4): one part at a time (the page ticks its rows), its drive checked with the Save to folder's
+  ipcMain.handle('health-check', (_event, part) => engine.call('/health/check', { part: String(part), save: loadSettings().folder || '' }))
+  ipcMain.handle('health-fix', (_event, fix) => engine.call('/health/fix', { fix: String(fix) }))
   ipcMain.handle('cases-count', () => engine.call('/cases'))
   ipcMain.handle('cases-source', (_event, what) => engine.call('/cases/source', what))
   ipcMain.handle('cases-save', (_event, spec) => engine.call('/cases', spec))
@@ -237,6 +256,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('player-muted', (_event, id) => engine.call(`/library/${Number(id)}/muted`))
   ipcMain.handle('choose-file', (event) => chooseFiles(BrowserWindow.fromWebContents(event.sender), false))
   ipcMain.handle('file-kinds', (_event, paths) => engine.call('/kinds', { paths }))
+  ipcMain.handle('links-info', (_event, urls) => engine.call('/links', { urls: Array.isArray(urls) ? urls.map(String) : [] }))
   ipcMain.handle('settings-get', () => loadSettings())
   ipcMain.handle('settings-set', (_event, patch) => saveSettings(patch))
   ipcMain.handle('choose-files', (event) => chooseFiles(BrowserWindow.fromWebContents(event.sender)))
@@ -253,6 +273,7 @@ app.whenReady().then(async () => {
   const win = createWindow()
   const tray = setupTray(win, icon, loadSettings, saveSettings, openWeb)
   const updater = update.setupUpdate(win, engine)   // Naqi updates itself (T14.1)
+  const notice = setupNotice(win, tray, loadSettings, { saved: openSaved, folder: showInFolder })   // the "Done" card (T14.7)
   // Share to Naqi (T11.5): a naqi:// link Windows started Naqi with, or passed on to the Naqi already running
   const sendLink = (raw) => {
     const link = parseLink(raw)
@@ -261,10 +282,10 @@ app.whenReady().then(async () => {
     if (win.webContents.isLoading()) win.webContents.once('did-finish-load', go)
     else go()
   }
-  app.on('second-instance', (_event, argv) => {
-    tray.show()
-    if (linkIn(argv)) sendLink(linkIn(argv))
-  })
+  app.on('second-instance', (_event, argv, _cwd, data) => onSecondStart(data, {
+    front: () => { tray.show(); if (linkIn(argv)) sendLink(linkIn(argv)) },
+    quit: () => app.quit()
+  }))
   if (linkIn(process.argv)) sendLink(linkIn(process.argv))
   registerLinks()
   applyLogin(loadSettings())
@@ -281,12 +302,14 @@ app.whenReady().then(async () => {
     share: () => import('./sharetest'), frame: () => import('./frametest'), upright: () => import('./uprighttest'),
     resume: () => import('./resumetest'), preview: () => import('./previewtest'), queue: () => import('./queuetest'),
     slips: () => import('./slipstest'), original: () => import('./originaltest'), jump: () => import('./jumptest'),
-    web: () => import('./webtest'), update: () => import('./updatetest') }
+    web: () => import('./webtest'), update: () => import('./updatetest'), health: () => import('./healthtest'),
+    saved: () => import('./savedtest'), later: () => import('./latertest'), done: () => import('./donetest'),
+    front: () => import('./fronttest') }
   // Self-tests run silent: the window's sound is muted, the player itself is unchanged
   if (process.env.NAQI_SELFTEST) win.webContents.setAudioMuted(true)
   if (tests[process.env.NAQI_SELFTEST]) {
     const which = tests[process.env.NAQI_SELFTEST]()
-    const test = async () => (await which).run(win, engine, tray, web, updater)
+    const test = async () => (await which).run(win, engine, tray, web, updater, notice)
     if (win.webContents.isLoading()) win.webContents.once('did-finish-load', test)
     else test()
   } else if (process.env.NAQI_SELFTEST) (await import('./selftest')).run(win, engine)
@@ -307,5 +330,5 @@ app.on('before-quit', (event) => {
   const page = BrowserWindow.getAllWindows()[0]?.webContents
   const kept = page && !page.isDestroyed() ? page.executeJavaScript('window.naqiKeepPlace?.()').catch(() => {}) : null
   Promise.race([kept, new Promise((resolve) => setTimeout(resolve, KEEP_PLACE_MS))])
-    .then(() => engine.stop()).then(() => update.beforeExit()).then(() => { stopped = true; app.quit() })
+    .then(() => engine.stop()).then(() => update.beforeExit()).then(() => { releaseLock(); stopped = true; app.quit() })
 })

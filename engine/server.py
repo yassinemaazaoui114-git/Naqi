@@ -20,6 +20,10 @@ look it up again), POST /player/<id>/quality {"height": null | 1080 | 720 | 480 
 only, while it is cleaned), GET /media/<id>/original (the sound before cleaning, T13.10), GET /media/pictures/<picture id>/part | full, GET /media/stream/<id> (a link's picture), GET /media/stream/<id>/preview (its small stream for the time bar's preview, T13.5).
 Settings (T11.2): GET /keep (the keep rule and the space kept sounds take), POST /keep {"days", "gb"} (a new rule; it
 is applied at once when nothing runs). NAQI_DEVICE=cpu starts the engine on the CPU even with a graphics card.
+Saved files (T14.5, saved.py): GET /saved (every MP3 / MP4 Naqi saved, newest first; moved or deleted ones too),
+POST /saved/check {"path"} (is it a saved file that is there: the window opens only those).
+Health check (T14.4, health.py): POST /health/check {"part", "save"} (one part, in plain words), POST /health/fix
+{"fix": "solver"} (download YouTube's solver again).
 """
 import ctypes
 import hmac
@@ -45,13 +49,16 @@ import ytdlp_update  # noqa: E402
 ytdlp_update.use_newest()   # before any module imports yt_dlp
 import cases  # noqa: E402
 import files  # noqa: E402
+import health  # noqa: E402
 import history  # noqa: E402
 import jobs  # noqa: E402
 import library  # noqa: E402
+import saved  # noqa: E402
 import picture  # noqa: E402
 import player  # noqa: E402
 import saves  # noqa: E402
 
+YTDLP_EVERY_S = 3600   # how often a running engine looks after its yt-dlp (missing solver, the daily check)
 HEARTBEAT_S = 15   # an empty comment line on the event stream this often, so a dead connection is noticed
 MAX_BODY = 64 * 1024
 MEDIA_CHUNK = 256 * 1024
@@ -119,12 +126,21 @@ def _start_up():
         speech_only.warm_up()   # load the models now, like old Naqi, so the first job starts right away
         _state["models"] = True
         emit("state", dict(_state))
-        try:
-            ytdlp_update.daily(_idle)   # a newer yt-dlp once a day, used at once if nothing is running
-        except Exception:
-            pass   # links still work with the yt-dlp there is
     except Exception as e:   # shown in the window as a message, never a crash
         _set_state("error", f"{type(e).__name__}: {e}")
+    finally:   # also when the models failed: links do not need them
+        threading.Thread(target=_ytdlp_hourly, daemon=True).start()
+
+
+def _ytdlp_hourly():
+    """yt-dlp kept fresh (R24): at start, after the models (so it does not slow the warm-up), then every hour, since
+    Naqi can stay in the tray for days with this engine."""
+    while True:
+        try:
+            ytdlp_update.daily(_idle)
+        except Exception:
+            pass   # links still work with the yt-dlp there is
+        time.sleep(YTDLP_EVERY_S)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -172,6 +188,8 @@ class Handler(BaseHTTPRequestHandler):
             self._wave(self._job_path("library")[0])
         elif self._job_path("library") and self._job_path("library")[1] == "muted":
             self._muted(self._job_path("library")[0])
+        elif self.path == "/saved":
+            self._json({"files": saved.files()})
         elif self.path == "/cases":
             self._json({"count": len(cases.read_cases())})
         elif self.path == "/keep":
@@ -203,6 +221,13 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"error": str(e)}, 400)
         elif self.path == "/kinds":
             self._kinds()
+        elif self.path == "/links":
+            self._links()
+        elif self.path == "/saved/check":
+            try:
+                self._json({"ok": saved.is_saved(str(self._body().get("path") or ""))})
+            except (ValueError, AttributeError):   # bad JSON
+                self._json({"ok": False})
         elif self.path == "/pictures":
             self._start_picture()
         elif self._job_path("pictures") and self._job_path("pictures")[1] == "cancel":
@@ -237,6 +262,17 @@ class Handler(BaseHTTPRequestHandler):
             self._report()
         elif self.path == "/keep":
             self._keep()
+        elif self.path == "/health/check":
+            self._health_check()
+        elif self.path == "/health/fix":
+            try:
+                fix = self._body().get("fix")
+            except (ValueError, AttributeError):
+                fix = None
+            if fix != "solver":
+                self._json({"error": "no such fix"}, 400)
+            else:
+                self._json({"done": health.fix_solver(_idle)})
         else:
             self._json({"error": "not found"}, 404)
 
@@ -257,6 +293,18 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"error": "not found"}, 404)
         except ValueError as e:   # gone, must be cleaned again ("again"), or not in the library
             self._json({"error": str(e)}, 409)
+
+    def _health_check(self):
+        try:
+            body = self._body()
+            part, save = body.get("part"), body.get("save")
+            # NAQI_TEST_FREE_GB: the health self-test's nearly full disk (never set by Naqi itself)
+            test_free = os.environ.get("NAQI_TEST_FREE_GB")
+            free = (lambda p: float(test_free) * 2**30) if test_free else None
+            self._json(health.check(part, save if isinstance(save, str) and save else None, gpu=dict(_gpu),
+                                    models_loaded=_state["models"], cpu_chosen=CPU_CHOSEN, free=free))
+        except (ValueError, AttributeError) as e:   # bad JSON or no such part
+            self._json({"error": str(e)}, 400)
 
     def _keep(self):
         """A new keep rule from Settings. Applied now when nothing is cleaned or saved, else after that job."""
@@ -426,6 +474,18 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, AttributeError) as e:
             self._json({"error": str(e)}, 400)
 
+    def _links(self):
+        """{"urls": [...]} -> {"items": [{url, title, duration, error}]}: Clean for later (T14.6) reads each link's title
+        and length (a playlist becomes its videos) before anything is cleaned."""
+        try:
+            urls = self._body().get("urls") or []
+            if not isinstance(urls, list) or len(urls) > 500:
+                raise ValueError("urls must be a list")
+        except (ValueError, AttributeError) as e:
+            return self._json({"error": str(e)}, 400)
+        import downloads
+        self._json({"items": downloads.links_info(urls)})
+
     def _start_picture(self):
         try:
             self._json(_pictures.start(self._body()))
@@ -438,7 +498,7 @@ class Handler(BaseHTTPRequestHandler):
             if _state["state"] != "ready":
                 return self._json({"error": "The engine is not ready yet."}, 503)
             self._json(_jobs.start(spec))
-        except jobs.Busy as e:
+        except (jobs.Busy, jobs.CardBusy) as e:
             self._json({"error": str(e)}, 409)
         except (ValueError, AttributeError) as e:   # bad JSON or a bad job description
             self._json({"error": str(e)}, 400)

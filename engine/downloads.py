@@ -230,6 +230,76 @@ def extract(ydl, url, download=True, tries=3):
             time.sleep(1 + attempt)
 
 
+LINKS_MAX = 200          # Clean for later (T14.6): at most this many links read in one go
+_GONE = ("[private video]", "[deleted video]", "[unavailable video]")
+
+
+def _entry_url(e):
+    """A flat playlist entry's own link (YouTube gives the watch address, some sites only an id)."""
+    u = e.get("url") or e.get("webpage_url") or ""
+    if u.startswith("http"):
+        return u
+    return f"https://www.youtube.com/watch?v={e['id']}" if e.get("id") else ""
+
+
+def _one_info(url):
+    """[{url, title, duration, error}] for one link: a video (its title and length, nothing downloaded) or a playlist
+    (each of its videos, read flat: quick, no video opened)."""
+    playlist = is_playlist_only(url)
+    opts = {"quiet": True, "no_warnings": True, "logger": ErrorLog(), "noplaylist": not playlist,
+            "extract_flat": "in_playlist", "skip_download": True}
+    if not playlist:
+        opts["playlist_items"] = "1"
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=False, process=playlist)
+    except Exception as ex:   # yt-dlp's errors and any other failure: said in plain words, the others go on
+        return [{"url": url, "title": "", "duration": None, "error": _short_error(str(ex))}]
+    if not info:
+        return [{"url": url, "title": "", "duration": None, "error": "This link has no video Naqi can download."}]
+    if playlist or info.get("_type") in ("playlist", "multi_video"):
+        out = []
+        for e in list(info.get("entries") or []):
+            if not e:
+                continue
+            title = (e.get("title") or "").strip()
+            gone = title.lower() in _GONE or (not title and not e.get("duration"))   # private / deleted: no name, no length
+            out.append({"url": _entry_url(e), "title": "" if gone else title[:TITLE_MAX],
+                        "duration": e.get("duration"),
+                        "error": "This video is private or deleted, so Naqi can't download it." if gone else None})
+            if not playlist:
+                break   # a post with several videos: the first one, as Clean and play does
+        return [x for x in out if x["url"]] or [{"url": url, "title": "", "duration": None,
+                                                  "error": "This link has no video Naqi can download."}]
+    return [{"url": url, "title": (info.get("title") or "")[:TITLE_MAX], "duration": info.get("duration"),
+             "error": None}]
+
+
+def _short_error(msg):
+    """link_error without yt-dlp's "[site] id: " start and "(caused by ...)" end, so it fits under a row."""
+    text = re.sub(r"\s*\(caused by .*\)\s*$", "", link_error(msg))
+    text = re.sub(r"^\[[^\]]+\] [^:]+: ", "", text).strip()
+    if "404" in text or "not found" in text.lower():
+        return "Naqi could not open this link (the page was not found)."
+    return (text[:1].upper() + text[1:]) if text else "Naqi could not read this link."
+
+
+def links_info(urls):
+    """Clean for later (T14.6): the title and length of each link, a playlist's videos one by one, in the order given.
+    Read four at a time; a link that cannot be read carries its plain-words error. Duplicates are dropped."""
+    from concurrent.futures import ThreadPoolExecutor
+    urls = [u.strip() for u in urls if isinstance(u, str) and u.strip().lower().startswith(("http://", "https://"))]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        found = list(pool.map(_one_info, urls[:LINKS_MAX]))
+    seen, items = set(), []
+    for item in (x for part in found for x in part):
+        if item["url"] in seen:
+            continue
+        seen.add(item["url"])
+        items.append(item)
+    return items[:LINKS_MAX]
+
+
 @updates
 def download_audio(url, out):
     """Best audio of one video into `out`, untouched (no cleaning). Returns the file path."""

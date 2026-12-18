@@ -3,8 +3,8 @@ and only a newer yt-dlp can read them again. The yt-dlp that comes with Naqi (th
 installed app later) is never changed: a newer copy is downloaded from PyPI (the one pure-Python wheel, checked
 against the SHA-256 PyPI lists for it) into `<data folder>\\yt-dlp\\<version>` and put first on the import path.
 - use_newest(): before yt_dlp is first imported, the newest good copy there wins if it is newer than Naqi's own.
-- daily(idle): once a day when the engine starts, look for a newer one; it is used at once if nothing is running
-  (idle()), else from the next time it is needed after a failure, or the next start.
+- daily(idle): at engine start and every hour after (the engine can stay up for days in the tray): add a missing
+  solver, look for a newer yt-dlp once a day; used at once if nothing is running (idle()), else at the next call.
 - fresh(): a link failed because the site changed (downloads.site_changed): use a newer copy already downloaded, or
   look for one now (at most once every RECHECK_S). True = a newer yt-dlp is now in use, so the link is tried again.
 A copy that does not import goes back to the one before and is never used again. Network trouble is silent.
@@ -172,6 +172,32 @@ def _repair():
     return True
 
 
+def repair_solver(idle=lambda: True):
+    """The health check's "Get it again" (T14.4): download the solver the yt-dlp in use pins into its folder again
+    (missing or the wrong version) and load them both again. Only for a yt-dlp Naqi downloaded (Naqi's own comes with
+    its solver). "ok" = in use now; "later" = in place, used once nothing is cleaned or saved; False = not possible."""
+    use_newest()
+    with _lock:
+        version, folder = _downloaded()
+        if not folder or folder != _info["path"]:
+            return False
+        work = tempfile.mkdtemp(prefix="new-", dir=DIR)
+        try:
+            part = os.path.join(work, "files")
+            _add_solver(_pypi(PYPI_AT.format("yt-dlp", version)), part, work)
+            if not os.path.isdir(os.path.join(part, SOLVER)):
+                return False
+            old = os.path.join(work, "old")
+            if os.path.isdir(os.path.join(folder, SOLVER)):
+                os.replace(os.path.join(folder, SOLVER), old)
+            os.replace(os.path.join(part, SOLVER), os.path.join(folder, SOLVER))
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+        if not idle():
+            return "later"
+        return "ok" if _activate(again=True) else False
+
+
 def _activate(again=False):
     """Use the newest downloaded copy now, in place of the yt-dlp loaded so far. False if there is none newer or
     it does not import (then the one before stays and that copy is marked bad). again: load the one in use once more
@@ -230,20 +256,26 @@ def fresh():
 
 
 def daily(idle=lambda: True):
-    """Once a day (at engine start): look for a newer yt-dlp and use it at once if nothing is running."""
+    """Called at engine start and then every hour while the engine runs (it can stay up for days in the tray, R44):
+    a downloaded copy without its solver gets it, a newer yt-dlp is looked for once a day, and what was downloaded
+    while something ran is used as soon as nothing does."""
     use_newest()
     with _lock:
         try:
-            if _repair() and idle():
-                _activate(again=True)
+            if _repair():
+                _info["reload"] = True   # the solver is there: yt-dlp is loaded again to pick it up
         except Exception:
             pass
-        if time.time() - _read_state().get("checked", 0) < DAILY_S:
-            return
-        try:
-            _check()
-            _write_state(checked=time.time())
-        except Exception:
-            return
-        if idle():
-            _activate()
+        if time.time() - _read_state().get("checked", 0) >= DAILY_S:
+            try:
+                _check()
+                _write_state(checked=time.time())
+            except Exception:
+                pass
+        if not idle():
+            return   # a cleaning or save uses yt-dlp now: swapped at the next call
+        if _activate():
+            _info["reload"] = False
+        elif _info.get("reload"):
+            _activate(again=True)
+            _info["reload"] = False
